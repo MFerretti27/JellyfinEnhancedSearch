@@ -28,7 +28,16 @@
             getCurrentUserId: () => "fixture-user",
             accessToken: () => "fixture-token",
             serverId: () => "fixture-server",
-            getUrl: (path, params) => `/jellyfin/${path}?${new URLSearchParams(params)}`
+            getUrl: (path, params) => {
+                const query = new URLSearchParams(params);
+                if (path.includes("/Images/")) query.set("api_key", "fixture-token");
+                return `/jellyfin/${path}?${query}`;
+            },
+            ajax: options => fetch(options.url, {
+                method: options.type,
+                headers: { ...options.headers, "X-Emby-Token": "fixture-token" },
+                signal: options.signal
+            })
         };
     </script>
     <script src="/jellydiscover.js"></script>

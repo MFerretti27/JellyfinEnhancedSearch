@@ -3,6 +3,8 @@
 
     const MODES = ["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"];
     const PAGE_SIZE = 60;
+    const SECTION_PAGE_SIZE = 100;
+    const MAX_CONCURRENT_SEARCHES = 4;
     const MEDIA_SECTIONS = new Map([
         ["Movie", "Movies"], ["Series", "TV Shows"], ["Book", "Books"],
         ["MusicAlbum", "Albums"], ["Episode", "Episodes"], ["Season", "Seasons"],
@@ -31,12 +33,86 @@
             .map(([type, items]) => ({ type, label: MEDIA_SECTIONS.get(type) || type, items }));
     }
 
+    function groupMatchedMedia(matches, rankByCount = true) {
+        const groups = new Map();
+        const orderedMatches = matches
+            .filter(match => match.items.length)
+            .sort((first, second) => rankByCount
+                ? second.items.length - first.items.length || first.name.localeCompare(second.name)
+                : first.name.localeCompare(second.name));
+        for (const match of orderedMatches) {
+            for (const media of groupMedia(match.items)) {
+                if (!groups.has(media.type)) groups.set(media.type, { ...media, matches: [] });
+                groups.get(media.type).matches.push({
+                    id: match.id,
+                    name: match.name,
+                    count: media.items.length,
+                    items: media.items,
+                    ...(match.imageTag ? { imageTag: match.imageTag } : {})
+                });
+            }
+        }
+        return [...groups.values()].sort((first, second) => compareMediaTypes(first.type, second.type));
+    }
+
+    class SectionPages {
+        constructor() {
+            this.items = [];
+            this.shown = 0;
+            this.limit = SECTION_PAGE_SIZE;
+        }
+
+        add(items) {
+            for (const item of items) this.items.push(item);
+            return this.takeAvailable();
+        }
+
+        more() {
+            this.limit += SECTION_PAGE_SIZE;
+            return this.takeAvailable();
+        }
+
+        takeAvailable() {
+            const end = Math.min(this.items.length, this.limit);
+            const next = this.items.slice(this.shown, end);
+            this.shown = end;
+            return next;
+        }
+
+        get hasMore() {
+            return this.items.length > this.shown;
+        }
+    }
+
     function validatePage(data) {
         if (!data || !Array.isArray(data.Items) ||
             !Number.isInteger(data.TotalRecordCount) || data.TotalRecordCount < 0) {
             throw new Error("Jellyfin returned an unsupported search response.");
         }
         return data;
+    }
+
+    async function mapConcurrent(items, concurrency, mapper) {
+        if (!Number.isInteger(concurrency) || concurrency < 1) {
+            throw new Error("Search concurrency must be a positive integer.");
+        }
+        if (typeof mapper !== "function") throw new Error("Search worker must be a function.");
+        const results = new Array(items.length);
+        let nextIndex = 0;
+        let failed = false;
+        const workerCount = Math.min(concurrency, items.length);
+        await Promise.all(Array.from({ length: workerCount }, async () => {
+            while (!failed && nextIndex < items.length) {
+                const index = nextIndex++;
+                try {
+                    results[index] = await mapper(items[index], index);
+                } catch (error) {
+                    failed = true;
+                    throw error;
+                }
+            }
+        }));
+        return results;
     }
 
     function splitValues(values, delimiter) {
@@ -115,6 +191,113 @@
         ["ara", ["ara", "ar", "arabic"]], ["ar", ["ara", "ar", "arabic"]], ["arabic", ["ara", "ar", "arabic"]]
     ]);
 
+    async function resolveMatchedEntities(request, mode, term, parentId) {
+        if (!["Album", "Actor", "Director", "Studio"].includes(mode)) {
+            throw new Error("This filter does not support matched-entity sections.");
+        }
+        if (!term.trim()) throw new Error("Enter a search term.");
+        const scope = parentId ? { ParentId: parentId } : {};
+        const personTypes = mode === "Actor" ? "Actor,GuestStar" : "Director";
+        const path = mode === "Studio" ? "Studios" : mode === "Album" ? "Items" : "Persons";
+        const params = mode === "Studio"
+            ? { ...scope, SearchTerm: term.trim(), EnableImages: false }
+            : mode === "Album"
+                ? { ...scope, IncludeItemTypes: "MusicAlbum", SearchTerm: term.trim(), Recursive: true, EnableImages: false }
+                : { ...scope, SearchTerm: term.trim(), PersonTypes: personTypes, EnableImages: true };
+        const filterName = mode === "Studio" ? "StudioIds" : mode === "Album" ? "AlbumIds" : "PersonIds";
+        const matches = [];
+        const seen = new Set();
+        let startIndex = 0;
+        while (true) {
+            const data = validatePage(await request(path, { ...params, StartIndex: startIndex, Limit: 100 }));
+            for (const entity of data.Items) {
+                if (!entity || typeof entity.Id !== "string" || !entity.Id) {
+                    throw new Error(`Jellyfin returned a ${mode.toLowerCase()} without an ID.`);
+                }
+                if (typeof entity.Name !== "string" || !entity.Name) {
+                    throw new Error(`Jellyfin returned unsupported ${mode.toLowerCase()} metadata.`);
+                }
+                if (seen.has(entity.Id)) continue;
+                seen.add(entity.Id);
+                matches.push({
+                    id: entity.Id,
+                    name: entity.Name,
+                    ...((mode === "Actor" || mode === "Director") &&
+                        typeof entity.ImageTags?.Primary === "string"
+                        ? { imageTag: entity.ImageTags.Primary }
+                        : {}),
+                    filters: [filterName === "PersonIds"
+                        ? { PersonIds: entity.Id, PersonTypes: personTypes }
+                        : { [filterName]: entity.Id }]
+                });
+            }
+            startIndex += data.Items.length;
+            if (startIndex >= data.TotalRecordCount) break;
+            if (!data.Items.length) throw new Error(`Jellyfin ${mode.toLowerCase()} pagination stopped before completion.`);
+        }
+        return matches;
+    }
+
+    async function resolveMatchedMetadata(request, mode, term, parentId) {
+        if (!["Genre", "Tag"].includes(mode)) throw new Error("This filter does not support matched-metadata sections.");
+        if (!term.trim()) throw new Error("Enter a search term.");
+        const scope = parentId ? { ParentId: parentId } : {};
+        const key = mode === "Genre" ? "Genres" : "Tags";
+        const needle = term.trim().toLocaleLowerCase();
+        const matches = new Set();
+
+        const filterParams = {
+            ...scope,
+            Recursive: true,
+            IncludeItemTypes: "Movie,Series,Episode,Video,MusicVideo"
+        };
+        let filters;
+        try {
+            filters = await request("Items/Filters2", filterParams);
+        } catch (error) {
+            if (![400, 404].includes(error.status)) throw error;
+        }
+        if (!filters) {
+            try {
+                filters = await request("Items/Filters", filterParams);
+            } catch (error) {
+                if (![400, 404].includes(error.status)) throw error;
+            }
+        }
+        if (filters && Array.isArray(filters[key])) {
+            for (const value of filters[key]) {
+                const name = typeof value === "string" ? value : value?.Name;
+                if (typeof name === "string" && name.toLocaleLowerCase().includes(needle)) matches.add(name);
+            }
+        }
+
+        if (!matches.size) {
+            let startIndex = 0;
+            while (true) {
+                const data = validatePage(await request("Items", {
+                    ...scope,
+                    Recursive: true,
+                    ...(mode === "Genre" ? { Fields: "Genres" } : {}),
+                    StartIndex: startIndex,
+                    Limit: 500,
+                    EnableImages: false,
+                    EnableTotalRecordCount: true
+                }));
+                for (const item of data.Items) {
+                    if (!item || !Array.isArray(item[key])) continue;
+                    for (const value of item[key]) {
+                        if (typeof value === "string" && value.toLocaleLowerCase().includes(needle)) matches.add(value);
+                    }
+                }
+                startIndex += data.Items.length;
+                if (startIndex >= data.TotalRecordCount) break;
+                if (!data.Items.length) throw new Error(`Jellyfin ${mode.toLowerCase()} pagination stopped before completion.`);
+            }
+        }
+
+        return [...matches];
+    }
+
     async function resolveFilters(request, mode, term, parentId) {
         if (!MODES.includes(mode)) throw new Error("Unknown media search filter.");
         if (!term.trim()) throw new Error("Enter a search term.");
@@ -122,50 +305,8 @@
         if (mode === "Title") return [{ SearchTerm: term.trim() }];
         if (mode === "Genre" || mode === "Tag") {
             const key = mode === "Genre" ? "Genres" : "Tags";
-            const needle = term.trim().toLocaleLowerCase();
-            const matches = new Set();
-
-            try {
-                const filters = await request("Items/Filters", {
-                    ...scope,
-                    Recursive: true,
-                    IncludeItemTypes: "Movie,Series,Episode,Video,MusicVideo"
-                });
-                if (filters && Array.isArray(filters[key])) {
-                    for (const value of filters[key]) {
-                        if (typeof value === "string" && value.toLocaleLowerCase().includes(needle)) matches.add(value);
-                    }
-                }
-            } catch (error) {
-                if (error.status && error.status !== 400 && error.status !== 404) throw error;
-            }
-
-            if (!matches.size) {
-                let startIndex = 0;
-                while (true) {
-                    const data = validatePage(await request("Items", {
-                        ...scope,
-                        Recursive: true,
-                        Fields: key,
-                        StartIndex: startIndex,
-                        Limit: 500,
-                        EnableImages: false,
-                        EnableTotalRecordCount: true
-                    }));
-                    for (const item of data.Items) {
-                        if (!item || !Array.isArray(item[key])) continue;
-                        for (const value of item[key]) {
-                            if (typeof value === "string" && value.toLocaleLowerCase().includes(needle)) matches.add(value);
-                        }
-                    }
-                    startIndex += data.Items.length;
-                    if (startIndex >= data.TotalRecordCount) break;
-                    if (!data.Items.length) throw new Error(`Jellyfin ${mode.toLowerCase()} pagination stopped before completion.`);
-                }
-            }
-
-            if (!matches.size) return [];
-            return splitValues([...matches], "|").map(value => ({ [key]: value }));
+            const matches = await resolveMatchedMetadata(request, mode, term, parentId);
+            return splitValues(matches, "|").map(value => ({ [key]: value }));
         }
         if (mode === "Studio") {
             const needle = term.trim().toLocaleLowerCase();
@@ -231,25 +372,8 @@
             return splitValues(ids, ",").map(value => ({ ArtistIds: value }));
         }
         if (mode === "Album") {
-            const ids = [];
-            let startIndex = 0;
-            while (true) {
-                const data = validatePage(await request("Items", {
-                    ...scope, IncludeItemTypes: "MusicAlbum", SearchTerm: term.trim(),
-                    StartIndex: startIndex, Limit: 100, Recursive: true,
-                    EnableImages: false
-                }));
-                for (const album of data.Items) {
-                    if (!album || typeof album.Id !== "string" || !album.Id) {
-                        throw new Error("Jellyfin returned an album without an ID.");
-                    }
-                    ids.push(album.Id);
-                }
-                startIndex += data.Items.length;
-                if (startIndex >= data.TotalRecordCount) break;
-                if (!data.Items.length) throw new Error("Jellyfin album pagination stopped before completion.");
-            }
-            return splitValues(ids, ",").map(value => ({ AlbumIds: value }));
+            const matches = await resolveMatchedEntities(request, mode, term, parentId);
+            return splitValues(matches.map(match => match.id), ",").map(value => ({ AlbumIds: value }));
         }
         if (mode === "Language") {
             const needle = term.trim().toLocaleLowerCase();
@@ -257,21 +381,14 @@
             let startIndex = 0;
             while (true) {
                 const data = validatePage(await request("Items", {
-                    ...scope, SearchTerm: term.trim(), StartIndex: startIndex,
-                    Limit: 100, Recursive: true, Fields: "MediaSources,MediaStreams"
+                    ...scope, StartIndex: startIndex, Limit: 100,
+                    Recursive: true, Fields: "MediaStreams"
                 }));
                 for (const item of data.Items) {
                     if (!item || typeof item.Id !== "string" || !item.Id) {
                         throw new Error("Jellyfin returned unsupported language metadata.");
                     }
                     const languages = new Set();
-                    for (const source of item.MediaSources || []) {
-                        for (const stream of source.MediaStreams || []) {
-                            if (stream && typeof stream.Language === "string" && stream.Language) {
-                                languages.add(stream.Language);
-                            }
-                        }
-                    }
                     for (const stream of item.MediaStreams || []) {
                         if (stream && typeof stream.Language === "string" && stream.Language) languages.add(stream.Language);
                     }
@@ -288,25 +405,9 @@
             return splitValues(ids, ",").map(value => ({ Ids: value }));
         }
         const personTypes = mode === "Actor" ? "Actor,GuestStar" : "Director";
-        const ids = [];
-        let startIndex = 0;
-        while (true) {
-            const data = validatePage(await request("Persons", {
-                ...scope, SearchTerm: term.trim(), PersonTypes: personTypes,
-                StartIndex: startIndex, Limit: 100, EnableImages: false
-            }));
-            for (const person of data.Items) {
-                if (!person || typeof person.Id !== "string" || !person.Id) {
-                    throw new Error("Jellyfin returned a person without an ID.");
-                }
-                ids.push(person.Id);
-            }
-            startIndex += data.Items.length;
-            if (startIndex >= data.TotalRecordCount) break;
-            if (!data.Items.length) throw new Error("Jellyfin person pagination stopped before completion.");
-        }
         // Apply the credit role again on media: a director may also have acting credits.
-        return splitValues(ids, ",").map(value => ({ PersonIds: value, PersonTypes: personTypes }));
+        const matches = await resolveMatchedEntities(request, mode, term, parentId);
+        return splitValues(matches.map(match => match.id), ",").map(value => ({ PersonIds: value, PersonTypes: personTypes }));
     }
 
     function validateSettings(settings) {
@@ -353,19 +454,17 @@
     async function resolveSelectionGroups(request, modes, term, parentId, order = MODES) {
         if (!modes.length) throw new Error("Select at least one media search filter.");
         if (modes.some(mode => !MODES.includes(mode))) throw new Error("Unknown media search filter.");
-        const filters = [];
-        let metadata;
+        const metadata = new Map();
         const sharedRequest = (path, params) => {
-            if (path === "Items/Filters") {
-                if (!metadata) metadata = request(path, params);
-                return metadata;
+            if (path === "Items/Filters" || path === "Items/Filters2") {
+                if (!metadata.has(path)) metadata.set(path, request(path, params));
+                return metadata.get(path);
             }
             return request(path, params);
         };
-        for (const mode of order.filter(mode => modes.includes(mode))) {
-            filters.push(await resolveFilters(sharedRequest, mode, term, parentId));
-        }
-        return filters;
+        const orderedModes = order.filter(mode => modes.includes(mode));
+        return mapConcurrent(orderedModes, MAX_CONCURRENT_SEARCHES,
+            mode => resolveFilters(sharedRequest, mode, term, parentId));
     }
 
     async function resolveSelections(request, modes, term, parentId, order = MODES) {
@@ -393,7 +492,7 @@
                 const data = validatePage(await this.request("Items", {
                     ...(this.parentId ? { ParentId: this.parentId } : {}),
                     ...filter,
-                    ...(filter.PersonIds ? { Fields: "People" } : {}),
+                    Fields: filter.PersonIds ? "People,PrimaryImageAspectRatio" : "PrimaryImageAspectRatio",
                     ExcludeItemTypes: "Folder,CollectionFolder,UserRootFolder,UserView,Person,Genre,MusicGenre,Studio",
                     Recursive: true,
                     SortBy: "SortName", SortOrder: "Ascending",
@@ -482,7 +581,23 @@
         }
     }
 
-    const core = { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia };
+    function mediaCardShape(item) {
+        const ratio = item.PrimaryImageAspectRatio;
+        if (Number.isFinite(ratio)) {
+            if (ratio >= 3) return "banner";
+            if (ratio >= 1.33) return "backdrop";
+            if (ratio > 0.8) return "square";
+        }
+        return "portrait";
+    }
+
+    function cardYearText(item) {
+        return item.ProductionYear === undefined || item.ProductionYear === null
+            ? ""
+            : String(item.ProductionYear);
+    }
+
+    const core = { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText };
     if (typeof module === "object" && module.exports) {
         module.exports = core;
         return;
@@ -498,12 +613,16 @@
         .jd-filter { border: 1px solid currentColor; border-radius: 1.5em; padding: .5em 1em;
             color: inherit; background: transparent; cursor: pointer; font: inherit; }
         .jd-filter[aria-pressed="true"] { background: #006f91; color: white; border-color: #006f91; }
-        .jd-filter:focus-visible, .jd-card:focus-visible { outline: 3px solid #00a4dc; outline-offset: 3px; }
+        .jd-filter:focus-visible { outline: 3px solid #00a4dc; outline-offset: 3px; }
+        .jd-results a:focus-visible { outline: 3px solid #00a4dc !important; outline-offset: 3px; }
         .jd-help { font-size: .9em; margin: .8em 0; text-align: center; }
         .jd-results { padding-top: 1em; padding-bottom: 5em; }
         .jd-media-section { margin-top: 1.5em; }
         .jd-section-title { text-align: left; margin: 0 0 .8em; }
-        .jd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 1.2em; }
+        .jd-match-group { width: 100%; }
+        .jd-match-title { margin: 0 0 .65em; font-size: 1.15em; }
+        .jd-load-more { text-align: center; margin: 1em 0; width: 100%; }
+        .jd-person-portrait { cursor: default; }
         .jd-song-list { display: flex; flex-direction: column; border: 1px solid #333; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,.025); }
         .jd-song-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(180px,.35fr) 48px; align-items: center; min-height: 56px; padding: 8px 14px; border-bottom: 1px solid #2b2b2b; text-decoration: none; color: inherit; }
         .jd-song-row:last-child { border-bottom: 0; }
@@ -513,11 +632,6 @@
         .jd-song-album { color: #bbb; font-size: .92em; }
         .jd-song-duration { text-align: right; color: #bbb; font-size: .9em; }
         @media (max-width: 600px) { .jd-song-row { grid-template-columns: minmax(0,1fr) 48px; } .jd-song-album { display: none; } }
-        .jd-card { color: inherit; text-decoration: none; min-width: 0; }
-        .jd-poster { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: .4em; }
-        .jd-placeholder { display: flex; align-items: center; justify-content: center; background: #333;
-            text-align: center; box-sizing: border-box; padding: 1em; }
-        .jd-title { display: block; margin-top: .5em; overflow-wrap: anywhere; }
     `;
     document.head.append(style);
 
@@ -573,6 +687,7 @@
         let search;
         let generation = 0;
         let displayed = 0;
+        let updateStatus;
         let lastValue = input.value;
         let lastScope = currentScope();
         const hidden = new Set();
@@ -589,30 +704,120 @@
 
         function showMovie(movie, client) {
             const params = new URLSearchParams({ id: movie.Id, serverId: client.serverId() });
-            const card = element("a", "jd-card");
-            card.href = `#/details?${params}`;
-            const caption = `${movie.Name}${movie.ProductionYear ? ` (${movie.ProductionYear})` : ""}`;
+            const shape = mediaCardShape(movie);
+            const card = element("div", `card ${shape}Card card-hoverable${["MusicAlbum", "MusicArtist"].includes(movie.Type) ? "" : " card-withuserdata"}`);
+            card.dataset.id = movie.Id;
+            card.dataset.type = movie.Type;
+            card.dataset.serverid = client.serverId();
+            card.dataset.isfolder = "false";
+            const box = element("div", "cardBox");
+            const scalable = element("div", "cardScalable");
+            const padder = element("div", `cardPadder cardPadder-${shape}`);
+            const image = element("a", "cardImageContainer cardContent itemAction");
+            const detailsUrl = `#/details?${params}`;
+            image.href = detailsUrl;
+            image.dataset.action = "link";
+            image.setAttribute("aria-label", movie.Name);
+            image.setAttribute("role", "img");
             if (movie.ImageTags && movie.ImageTags.Primary) {
-                const image = element("img", "jd-poster");
-                image.src = client.getUrl(`Items/${encodeURIComponent(movie.Id)}/Images/Primary`, {
+                image.classList.add("coveredImage");
+                image.style.backgroundImage = `url("${client.getUrl(`Items/${encodeURIComponent(movie.Id)}/Images/Primary`, {
                     MaxWidth: 300, Quality: 90, Tag: movie.ImageTags.Primary
-                });
-                image.alt = "";
-                image.loading = "lazy";
-                image.addEventListener("error", () => {
-                    image.replaceWith(element("div", "jd-poster jd-placeholder", movie.Name));
-                }, { once: true });
-                card.append(image);
+                })}")`;
             } else {
-                card.append(element("div", "jd-poster jd-placeholder", movie.Name));
+                image.classList.add("defaultCardBackground", "defaultCardBackground1");
+                image.append(element("div", "cardText cardDefaultText", movie.Name));
             }
-            card.append(element("span", "jd-title", caption));
+
+            const hoverMenu = element("div", "cardOverlayContainer itemAction");
+            hoverMenu.dataset.action = "link";
+            const hoverLink = element("a", "cardImageContainer");
+            hoverLink.href = detailsUrl;
+            hoverLink.setAttribute("aria-label", movie.Name);
+            const buttonClass = "cardOverlayButton cardOverlayButton-hover itemAction paper-icon-button-light";
+            const playButton = element("button", `${buttonClass} cardOverlayFab-primary`);
+            playButton.type = "button";
+            playButton.setAttribute("is", "paper-icon-button-light");
+            playButton.dataset.action = "resume";
+            playButton.title = "Play";
+            playButton.setAttribute("aria-label", `Play ${movie.Name}`);
+            playButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover play_arrow"));
+
+            const userData = movie.UserData || {};
+            const playedButton = element("button", buttonClass);
+            playedButton.type = "button";
+            playedButton.setAttribute("is", "emby-playstatebutton");
+            playedButton.dataset.action = "none";
+            playedButton.dataset.id = movie.Id;
+            playedButton.dataset.serverid = client.serverId();
+            playedButton.dataset.itemtype = movie.Type;
+            playedButton.dataset.played = String(Boolean(userData.Played));
+            playedButton.title = userData.Played ? "Mark as unwatched" : "Mark as watched";
+            playedButton.setAttribute("aria-label", `${playedButton.title}: ${movie.Name}`);
+            playedButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover check"));
+
+            const favoriteButton = element("button", buttonClass);
+            favoriteButton.type = "button";
+            favoriteButton.setAttribute("is", "emby-ratingbutton");
+            favoriteButton.dataset.action = "none";
+            favoriteButton.dataset.id = movie.Id;
+            favoriteButton.dataset.serverid = client.serverId();
+            favoriteButton.dataset.isfavorite = String(Boolean(userData.IsFavorite));
+            favoriteButton.title = userData.IsFavorite ? "Remove from favorites" : "Add to favorites";
+            favoriteButton.setAttribute("aria-label", `${favoriteButton.title}: ${movie.Name}`);
+            favoriteButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover favorite"));
+
+            const moreButton = element("button", "cardOverlayButton cardOverlayButton-hover itemAction paper-icon-button-light");
+            moreButton.type = "button";
+            moreButton.setAttribute("is", "paper-icon-button-light");
+            moreButton.dataset.action = "menu";
+            moreButton.title = "More";
+            moreButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover more_vert"));
+            const hoverButtons = element("div", "cardOverlayButton-br flex");
+            hoverButtons.append(playedButton, favoriteButton, moreButton);
+            hoverMenu.append(hoverLink, playButton, hoverButtons);
+            scalable.append(padder, image, hoverMenu);
+            const footer = element("div", "cardFooter cardFooter-transparent");
+            const title = element("div", "cardText cardTextCentered");
+            const titleLink = element("a", "itemAction textActionButton", movie.Name);
+            titleLink.href = detailsUrl;
+            titleLink.dataset.action = "link";
+            title.append(titleLink);
+            footer.append(title);
+            const year = cardYearText(movie);
+            if (year) footer.append(element("div", "cardText cardTextCentered cardText-secondary", year));
+            box.append(scalable, footer);
+            card.append(box);
+            return card;
+        }
+
+        function showPersonPortrait(person, client) {
+            const card = element("div", "card portraitCard card-hoverable jd-person-portrait");
+            const box = element("div", "cardBox");
+            const scalable = element("div", "cardScalable");
+            const padder = element("div", "cardPadder cardPadder-portrait");
+            const image = element("div", "cardImageContainer cardContent");
+            image.setAttribute("role", "img");
+            image.setAttribute("aria-label", `${person.name} portrait`);
+            if (person.imageTag) {
+                image.classList.add("coveredImage");
+                image.style.backgroundImage = `url("${client.getUrl(`Items/${encodeURIComponent(person.id)}/Images/Primary`, {
+                    MaxWidth: 300, Quality: 90, Tag: person.imageTag
+                })}")`;
+            } else {
+                image.classList.add("defaultCardBackground", "defaultCardBackground1");
+                image.append(element("div", "cardText cardDefaultText", person.name));
+            }
+            scalable.append(padder, image);
+            box.append(scalable);
+            card.append(box);
             return card;
         }
 
         function clearResults() {
             groups.replaceChildren();
             sections.clear();
+            updateStatus = undefined;
         }
 
         function formatSongDuration(ticks) {
@@ -640,29 +845,125 @@
             return row;
         }
 
+        function sectionFor(group) {
+            let section = sections.get(group.type);
+            if (!section) {
+                const container = element("section", "jd-media-section");
+                container.dataset.mediaType = group.type;
+                container.setAttribute("aria-label", group.label);
+                const heading = element("h2", "jd-section-title", group.label);
+                const content = group.type === "Audio"
+                    ? element("div", "jd-song-list")
+                    : element("div", "itemsContainer vertical-wrap padded-left padded-right");
+                const moreContainer = element("div", "jd-load-more");
+                const moreButton = element("button", "jd-filter", "Load more");
+                moreButton.type = "button";
+                moreButton.setAttribute("aria-label", `Load more ${group.label}`);
+                moreContainer.hidden = true;
+                moreContainer.append(moreButton);
+                container.append(heading, content, moreContainer);
+                const next = [...groups.children].find(child =>
+                    compareMediaTypes(group.type, child.dataset.mediaType) < 0);
+                groups.insertBefore(container, next || null);
+                section = { content, moreContainer, pages: new SectionPages(), subgroups: new Map() };
+                moreButton.addEventListener("click", () => {
+                    renderEntries(section, section.pages.more(), group.type, section.client);
+                    section.moreContainer.hidden = !section.pages.hasMore;
+                    if (updateStatus) updateStatus();
+                });
+                sections.set(group.type, section);
+            }
+            return section;
+        }
+
+        function renderEntries(section, entries, type, client) {
+            for (const entry of entries) {
+                let target = section.content;
+                if (entry.match) {
+                    target = section.subgroups.get(entry.match.id);
+                    if (!target) {
+                        const subgroup = element("div", "jd-match-group");
+                        subgroup.append(element("h3", "jd-match-title", entry.showCount
+                            ? `${entry.match.name} (${entry.match.count})` : entry.match.name));
+                        target = type === "Audio"
+                            ? element("div", "jd-song-list")
+                            : element("div", "itemsContainer vertical-wrap padded-left padded-right");
+                        if (entry.showPersonPortraits && type !== "Audio") {
+                            target.append(showPersonPortrait(entry.match, client));
+                        }
+                        subgroup.append(target);
+                        section.content.append(subgroup);
+                        section.subgroups.set(entry.match.id, target);
+                    }
+                }
+                target.append(type === "Audio" ? showSong(entry.item, client) : showMovie(entry.item, client));
+            }
+            displayed += entries.length;
+        }
+
+        function enqueue(section, entries, type, client) {
+            section.client = client;
+            renderEntries(section, section.pages.add(entries), type, client);
+            section.moreContainer.hidden = !section.pages.hasMore;
+        }
+
         function appendMedia(items, client) {
             for (const group of groupMedia(items)) {
-                let section = sections.get(group.type);
-                if (!section) {
-                    const container = element("section", "jd-media-section");
-                    container.dataset.mediaType = group.type;
-                    container.setAttribute("aria-label", group.label);
-                    const heading = element("h2", "jd-section-title", group.label);
-                    const content = group.type === "Audio"
-                        ? element("div", "jd-song-list")
-                        : element("div", "jd-grid");
-                    container.append(heading, content);
-                    const next = [...groups.children].find(child =>
-                        compareMediaTypes(group.type, child.dataset.mediaType) < 0);
-                    groups.insertBefore(container, next || null);
-                    section = { content };
-                    sections.set(group.type, section);
+                enqueue(sectionFor(group), group.items.map(item => ({ item })), group.type, client);
+            }
+        }
+
+        function appendMatchedMedia(matches, client, rankByCount = true, showCount = true, showPersonPortraits = false) {
+            for (const group of groupMatchedMedia(matches, rankByCount)) {
+                const section = sectionFor(group);
+                for (const match of group.matches) {
+                    enqueue(section, match.items.map(item => ({ item, match, showCount, showPersonPortraits })),
+                        group.type, client);
                 }
-                if (group.type === "Audio") {
-                    section.content.append(...group.items.map(item => showSong(item, client)));
-                } else {
-                    section.content.append(...group.items.map(item => showMovie(item, client)));
-                }
+            }
+        }
+
+        async function loadMatchedAll(id, client, request, mode, term, parentId) {
+            results.setAttribute("aria-busy", "true");
+            status.textContent = "Searching media...";
+            clearResults();
+            try {
+                const hasNamedSubsections = ["Genre", "Tag", "Studio"].includes(mode);
+                const entities = mode === "Genre" || mode === "Tag"
+                    ? (await resolveMatchedMetadata(request, mode, term, parentId))
+                        .map(name => ({
+                            id: name,
+                            name,
+                            filters: [{ [mode === "Genre" ? "Genres" : "Tags"]: name }]
+                        }))
+                    : await resolveMatchedEntities(request, mode, term, parentId);
+                const matches = await mapConcurrent(entities, MAX_CONCURRENT_SEARCHES, async entity => {
+                    if (id !== generation) return;
+                    const entitySearch = new MovieSearch(request, entity.filters, parentId);
+                    const items = [];
+                    while (entitySearch.hasMore) {
+                        items.push(...await entitySearch.next());
+                        if (id !== generation) return;
+                    }
+                    return items.length ? { ...entity, items } : undefined;
+                });
+                if (id !== generation) return;
+                const matchedEntities = matches.filter(Boolean);
+                appendMatchedMedia(matchedEntities, client, !hasNamedSubsections, !hasNamedSubsections,
+                    mode === "Actor" || mode === "Director");
+                const matchedCount = matchedEntities.length;
+                updateStatus = () => {
+                    status.textContent = displayed
+                        ? `${displayed} media item${displayed === 1 ? "" : "s"} shown across ${matchedCount} matching ${hasNamedSubsections ? `${mode.toLocaleLowerCase()}${matchedCount === 1 ? "" : "s"}` : modeLabel()} for "${term}".`
+                        : `No media found for ${modeLabel()} "${term}".`;
+                };
+                updateStatus();
+            } catch (error) {
+                if (id !== generation || error.name === "AbortError") return;
+                status.textContent = `JellyDiscover: ${error.message} Change the search or choose a filter to retry.`;
+                console.error("[JellyDiscover] Media search failed.", error);
+            } finally {
+                if (id === generation) results.setAttribute("aria-busy", "false");
             }
         }
 
@@ -675,12 +976,14 @@
                     const movies = await search.next();
                     if (id !== generation) return;
                     appendMedia(movies, client);
-                    displayed += movies.length;
                 }
                 if (id !== generation) return;
-                status.textContent = displayed
-                    ? `${displayed} media item${displayed === 1 ? "" : "s"} shown for ${modeLabel()} "${input.value.trim()}".`
-                    : `No media found for ${modeLabel()} "${input.value.trim()}".`;
+                updateStatus = () => {
+                    status.textContent = displayed
+                        ? `${displayed} media item${displayed === 1 ? "" : "s"} shown for ${modeLabel()} "${input.value.trim()}".`
+                        : `No media found for ${modeLabel()} "${input.value.trim()}".`;
+                };
+                updateStatus();
             } catch (error) {
                 if (id !== generation || error.name === "AbortError") return;
                 status.textContent = `JellyDiscover: ${error.message} Change the search or choose a filter to retry.`;
@@ -714,6 +1017,11 @@
                     throw new Error("This web client does not expose Jellyfin's API client.");
                 }
                 const request = createRequest(client, window.fetch.bind(window), controller.signal);
+                const selectedMode = [...selectedModes][0];
+                if (selectedModes.size === 1 && ["Album", "Actor", "Director", "Studio", "Genre", "Tag"].includes(selectedMode)) {
+                    await loadMatchedAll(id, client, request, selectedMode, term, currentScope());
+                    return;
+                }
                 const groups = await resolveSelectionGroups(request, [...selectedModes], term, currentScope(), visibleModes);
                 if (id !== generation) return;
                 search = matchMode === "AND" && groups.length > 1

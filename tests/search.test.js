@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia } = require("../web/jellydiscover.js");
+const { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellydiscover.js");
 
 const movie = id => ({ Id: String(id), Name: `Movie ${id}`, Type: "Movie" });
 const page = (items, total = items.length) => ({ Items: items, TotalRecordCount: total });
@@ -19,6 +19,123 @@ test("media sections group by type in stable order and preserve item order", () 
     assert.deepEqual(groupMedia([{ Type: "NewMediaType", Id: "new" }]),
         [{ type: "NewMediaType", label: "NewMediaType", items: [{ Type: "NewMediaType", Id: "new" }] }]);
     assert.throws(() => groupMedia([{}]), /without a type/);
+});
+
+test("matched entities sort by total media count and group under each media type", () => {
+    const groups = groupMatchedMedia([
+        { id: "small", name: "Josh Hutcherson", items: [movie(1), movie(2)] },
+        { id: "large", name: "Josh Brolin", items: [
+            movie(3), { Id: "show-1", Type: "Series" }, { Id: "show-2", Type: "Series" }
+        ] },
+        { id: "empty", name: "No Results", items: [] }
+    ]);
+    assert.deepEqual(groups.map(group => group.label), ["Movies", "TV Shows"]);
+    assert.deepEqual(groups[0].matches.map(match => [match.name, match.count]),
+        [["Josh Brolin", 1], ["Josh Hutcherson", 2]]);
+    assert.deepEqual(groups[0].matches[0].items, [movie(3)]);
+    assert.deepEqual(groups[1].matches.map(match => match.name), ["Josh Brolin"]);
+    assert.equal(groups[1].matches[0].count, 2);
+});
+
+test("concurrent searches preserve result order and respect the worker limit", async () => {
+    let active = 0;
+    let peak = 0;
+    const results = await mapConcurrent([1, 2, 3, 4, 5], 2, async value => {
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        active--;
+        return value * 2;
+    });
+    assert.deepEqual(results, [2, 4, 6, 8, 10]);
+    assert.equal(peak, 2);
+    await assert.rejects(mapConcurrent([1], 0, async value => value), /positive integer/);
+});
+
+test("matched Genre and Tag subsections are alphabetically ordered without counts", async () => {
+    const genres = await resolveMatchedMetadata(async path => {
+        assert.equal(path, "Items/Filters2");
+        return { Genres: [
+            { Name: "Anime", Id: "anime" },
+            { Name: "Action", Id: "action" },
+            { Name: "Adventure", Id: "adventure" }
+        ] };
+    }, "Genre", "A");
+    const groups = groupMatchedMedia([
+        { id: genres[0], name: genres[0], items: [movie(1)] },
+        { id: genres[1], name: genres[1], items: [movie(2), movie(3)] },
+        { id: genres[2], name: genres[2], items: [movie(4)] }
+    ], false);
+    assert.deepEqual(groups[0].matches.map(match => match.name), ["Action", "Adventure", "Anime"]);
+
+    const tags = await resolveMatchedMetadata(async (path, params) => {
+        assert.equal(path, "Items/Filters2");
+        assert.equal(params.IncludeItemTypes, "Movie,Series,Episode,Video,MusicVideo");
+        return { Tags: ["Space Opera", "Space", "Dystopia"] };
+    }, "Tag", "Space");
+    assert.deepEqual(tags, ["Space Opera", "Space"]);
+    const tagGroups = groupMatchedMedia(tags.map((name, index) => ({
+        id: name, name, items: [movie(index)]
+    })), false);
+    assert.deepEqual(tagGroups[0].matches.map(match => match.name), ["Space", "Space Opera"]);
+});
+
+test("matched entity lookup returns named, deduplicated entities and mode-specific filters", async () => {
+    const cases = [
+        ["Actor", "Persons", "Actor,GuestStar", { PersonIds: "entity-1", PersonTypes: "Actor,GuestStar" }],
+        ["Director", "Persons", "Director", { PersonIds: "entity-1", PersonTypes: "Director" }],
+        ["Studio", "Studios", undefined, { StudioIds: "entity-1" }],
+        ["Album", "Items", undefined, { AlbumIds: "entity-1" }]
+    ];
+    for (const [mode, expectedPath, personTypes, expectedFilter] of cases) {
+        const entities = await resolveMatchedEntities(async (path, params) => {
+            assert.equal(path, expectedPath);
+            assert.equal(params.SearchTerm, "josh");
+            if (personTypes) assert.equal(params.PersonTypes, personTypes);
+            if (mode === "Album") assert.equal(params.IncludeItemTypes, "MusicAlbum");
+            return page([{ Id: "entity-1", Name: "Josh Brolin" }, { Id: "entity-1", Name: "Duplicate" }]);
+        }, mode, " josh ", "library");
+        assert.deepEqual(entities, [{
+            id: "entity-1", name: "Josh Brolin", filters: [expectedFilter]
+        }]);
+    }
+});
+
+test("Actor and Director lookups retain primary image tags for subsection portraits", async () => {
+    for (const mode of ["Actor", "Director"]) {
+        const entities = await resolveMatchedEntities(async (path, params) => {
+            assert.equal(path, "Persons");
+            assert.equal(params.EnableImages, true);
+            return page([{
+                Id: "person-1",
+                Name: "Sam Example",
+                ImageTags: { Primary: "portrait-tag" }
+            }]);
+        }, mode, "Sam");
+        assert.equal(entities[0].imageTag, "portrait-tag");
+        const groups = groupMatchedMedia([{
+            ...entities[0], items: [movie(1)]
+        }]);
+        assert.equal(groups[0].matches[0].imageTag, "portrait-tag");
+    }
+});
+
+test("native media cards choose Jellyfin image shapes and expose the year separately", () => {
+    assert.equal(mediaCardShape({ PrimaryImageAspectRatio: 3 }), "banner");
+    assert.equal(mediaCardShape({ PrimaryImageAspectRatio: 1.78 }), "backdrop");
+    assert.equal(mediaCardShape({ PrimaryImageAspectRatio: 1 }), "square");
+    assert.equal(mediaCardShape({ PrimaryImageAspectRatio: 0.67 }), "portrait");
+    assert.equal(mediaCardShape({}), "portrait");
+    assert.equal(cardYearText({ ProductionYear: 1979 }), "1979");
+    assert.equal(cardYearText({}), "");
+});
+
+test("media searches request the primary image aspect ratio for native card sizing", async () => {
+    const search = new MovieSearch(async (_path, params) => {
+        assert.equal(params.Fields, "PrimaryImageAspectRatio");
+        return page([movie(1)]);
+    }, [{ SearchTerm: "movie" }]);
+    assert.deepEqual(await search.next(), [movie(1)]);
 });
 
 test("server settings preserve order, support hidden/all-hidden filters and reject malformed settings", () => {
@@ -88,8 +205,9 @@ test("Studio, Collection, Artist, Album and Language resolve to filtered media",
 
     const language = await resolveFilters(async (path, params) => {
         assert.equal(path, "Items");
-        assert.ok(params.Fields.includes("MediaStreams"));
-        return page([{ Id: "media-1", MediaSources: [{ MediaStreams: [{ Language: "Space English" }] }] }]);
+        assert.equal(params.Fields, "MediaStreams");
+        assert.equal(params.SearchTerm, undefined);
+        return page([{ Id: "media-1", MediaStreams: [{ Language: "Space English" }] }]);
     }, "Language", "eng");
     assert.deepEqual(language, [{ Ids: "media-1" }]);
 
@@ -99,38 +217,75 @@ test("Studio, Collection, Artist, Album and Language resolve to filtered media",
 test("Language accepts ISO codes and full English names", async () => {
     for (const term of ["eng", "en", "english", "English"]) {
         const filters = await resolveFilters(async () => page([
-            { Id: "english-1", MediaSources: [{ MediaStreams: [{ Language: "eng" }] }] },
-            { Id: "english-2", MediaSources: [{ MediaStreams: [{ Language: "English" }] }] }
+            { Id: "english-1", MediaStreams: [{ Language: "eng" }] },
+            { Id: "english-2", MediaStreams: [{ Language: "English" }] }
         ]), "Language", term);
         assert.deepEqual(filters, [{ Ids: "english-1,english-2" }]);
     }
 });
 
+test("Language scans every page without constraining media names to the language term", async () => {
+    const calls = [];
+    const filters = await resolveFilters(async (path, params) => {
+        calls.push({ path, params });
+        assert.equal(path, "Items");
+        assert.equal(params.SearchTerm, undefined);
+        assert.equal(params.Fields, "MediaStreams");
+        if (params.StartIndex === 0) {
+            return page([{ Id: "foreign-title", Name: "Unrelated Title", MediaStreams: [{ Language: "English" }] }], 2);
+        }
+        return page([{ Id: "second-page", Name: "Also Unrelated", MediaStreams: [{ Language: "eng" }] }], 2);
+    }, "Language", "english", "library");
+    assert.deepEqual(filters, [{ Ids: "foreign-title,second-page" }]);
+    assert.deepEqual(calls.map(call => call.params.StartIndex), [0, 1]);
+    assert.ok(calls.every(call => call.params.ParentId === "library"));
+});
+
 test("Genre and Tag prefer Filters endpoint and fall back to paginated Items", async () => {
     for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
         const fromFilters = await resolveFilters(async (path, params) => {
-            assert.equal(path, "Items/Filters");
+            assert.equal(path, "Items/Filters2");
             assert.equal(params.Recursive, true);
-            return { [key]: ["Action", "Action & Adventure"] };
+            return { [key]: key === "Genres"
+                ? [{ Name: "Action", Id: "genre-1" }, { Name: "Action & Adventure", Id: "genre-2" }]
+                : ["Action", "Action & Adventure"] };
         }, mode, "Action", undefined);
         assert.deepEqual(fromFilters, [{ [key]: "Action|Action & Adventure" }]);
 
         const fallback = await resolveFilters(async (path, params) => {
-            if (path === "Items/Filters") throw Object.assign(new Error("missing"), { status: 404 });
+            if (path === "Items/Filters2" || path === "Items/Filters") {
+                throw Object.assign(new Error("missing"), { status: 404 });
+            }
             assert.equal(path, "Items");
-            assert.equal(params.Fields, key);
+            assert.equal(params.Fields, mode === "Genre" ? "Genres" : undefined);
             return page([{ Id: "1", [key]: ["Action", "Drama"] }], 1);
         }, mode, "Action", undefined);
         assert.deepEqual(fallback, [{ [key]: "Action" }]);
     }
 });
 
+test("Genre and Tag support Jellyfin's legacy filters endpoint", async () => {
+    for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
+        const filters = await resolveFilters(async path => {
+            if (path === "Items/Filters2") {
+                throw Object.assign(new Error("not available"), { status: 404 });
+            }
+            assert.equal(path, "Items/Filters");
+            return { [key]: ["Action", "Drama"] };
+        }, mode, "action");
+        assert.deepEqual(filters, [{ [key]: "Action" }]);
+    }
+});
+
 test("Genre and Tag scan paginated media metadata and return exact filters", async () => {
     for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
         const request = async (path, params) => {
+            if (path === "Items/Filters2" || path === "Items/Filters") {
+                throw Object.assign(new Error("missing"), { status: 404 });
+            }
             assert.equal(path, "Items");
             assert.equal(params.Recursive, true);
-            assert.equal(params.Fields, key);
+            assert.equal(params.Fields, mode === "Genre" ? "Genres" : undefined);
             if (params.StartIndex === 0) {
                 return page([
                     { Id: "1", [key]: ["Action", "Drama"] },
@@ -158,14 +313,57 @@ test("default selection supports all filters and falls back only when hidden", (
 });
 
 test("Songs are represented as list rows with artist album and duration", () => {
-    assert.match(require("node:fs").readFileSync("web/jellydiscover.js", "utf8"), /jd-song-list/);
-    assert.match(require("node:fs").readFileSync("web/jellydiscover.js", "utf8"), /jd-song-duration/);
-    assert.match(require("node:fs").readFileSync("web/jellydiscover.js", "utf8"), /RunTimeTicks/);
+    const source = require("node:fs").readFileSync("web/jellydiscover.js", "utf8");
+    assert.match(source, /jd-song-list/);
+    assert.match(source, /jd-song-duration/);
+    assert.match(source, /RunTimeTicks/);
+    assert.match(source, /card-hoverable/);
+    assert.match(source, /cardOverlayButton-hover/);
+    assert.match(source, /cardText-secondary/);
+    assert.doesNotMatch(source, /jd-poster|jd-title/);
 });
 
-test("core search classes expose no UI load-more state", () => {
-    assert.equal(typeof new MovieSearch(() => page([]), []).hasMore, "boolean");
-    assert.equal(typeof new AndMovieSearch(() => page([]), []).hasMore, "boolean");
+test("media cards include Jellyfin-native play, watched and favorite controls", () => {
+    const source = require("node:fs").readFileSync("web/jellydiscover.js", "utf8");
+    assert.match(source, /playButton\.dataset\.action = "resume"/);
+    assert.match(source, /setAttribute\("is", "emby-playstatebutton"\)/);
+    assert.match(source, /setAttribute\("is", "emby-ratingbutton"\)/);
+    assert.match(source, /dataset\.played = String\(Boolean\(userData\.Played\)\)/);
+    assert.match(source, /dataset\.isfavorite = String\(Boolean\(userData\.IsFavorite\)\)/);
+    assert.match(source, /cardOverlayFab-primary/);
+});
+
+test("section pages display at most 100 more items per request", () => {
+    for (const count of [0, 99, 100, 101, 200, 201, 255]) {
+        const all = Array.from({ length: count }, (_, index) => movie(index));
+        const pages = new SectionPages();
+        const shown = pages.add(all);
+        assert.equal(shown.length, Math.min(100, count));
+        assert.equal(pages.hasMore, count > 100);
+        while (pages.hasMore) {
+            const batch = pages.more();
+            assert.ok(batch.length > 0 && batch.length <= 100);
+            shown.push(...batch);
+        }
+        assert.deepEqual(shown, all);
+    }
+});
+
+test("section pages are independent and handle incremental results", () => {
+    const movies = new SectionPages();
+    const songs = new SectionPages();
+    const all = Array.from({ length: 205 }, (_, index) => movie(index));
+    assert.equal(movies.add(all.slice(0, 60)).length, 60);
+    assert.equal(movies.add(all.slice(60, 120)).length, 40);
+    assert.equal(songs.add(all.slice(0, 101)).length, 100);
+    assert.equal(movies.more().length, 20);
+    assert.equal(songs.hasMore, true);
+    assert.equal(movies.add(all.slice(120)).length, 80);
+    assert.equal(movies.hasMore, true);
+    assert.equal(movies.more().length, 5);
+    assert.equal(movies.hasMore, false);
+    assert.equal(songs.more().length, 1);
+    assert.equal(songs.hasMore, false);
 });
 
 test("AND intersects complete field results across pages and buffers excess matches", async () => {
@@ -221,9 +419,8 @@ test("AND verifies separate actor and director roles and propagates failures", a
 
 test("configured display order also controls OR query order", async () => {
     const filters = await resolveSelections(async (path, params) => {
-        assert.equal(path, "Items");
-        assert.equal(params.Fields, "Tags");
-        return page([{ Id: "1", Tags: ["Space"] }]);
+        assert.equal(path, "Items/Filters2");
+        return { Tags: ["Space"] };
     }, ["Title", "Tag"], "Space", undefined, ["Tag", "Title"]);
     assert.deepEqual(filters, [{ Tags: "Space" }, { SearchTerm: "Space" }]);
 });
@@ -236,7 +433,7 @@ test("combined fields use separate OR queries and deduplicate overlapping matche
         if (path === "Persons") {
             assert.equal(params.SearchTerm, "shared");
             assert.equal(params.ParentId, "library");
-            return page([{ Id: "actor" }]);
+            return page([{ Id: "actor", Name: "Space Actor" }]);
         }
         assert.equal(path, "Items");
         assert.equal(params.ParentId, "library");
@@ -262,25 +459,24 @@ test("combined fields use separate OR queries and deduplicate overlapping matche
 test("all selected fields resolve separately while Genre and Tag share a metadata lookup", async () => {
     let metadataCalls = 0;
     const filters = await resolveSelections(async (path, params) => {
-        if (path === "Items" && params.Fields === "Genres") {
+        if (path === "Items/Filters2") {
             metadataCalls++;
-            return page([{ Id: "genre-1", Genres: ["Space opera"] }], 1);
-        }
-        if (path === "Items" && params.Fields === "Tags") {
-            metadataCalls++;
-            return page([{ Id: "tag-1", Tags: ["Space"] }], 1);
+            return { Genres: [{ Name: "Space opera", Id: "genre-1" }], Tags: ["Space"] };
         }
         if (path === "Studios") return page([{ Id: "studio-1", Name: "Space Studio" }]);
         if (path === "Artists") return page([{ Id: "artist-1", Name: "Space Artist" }]);
         if (path === "Items") {
             if (params.IncludeItemTypes === "BoxSet") return page([{ Id: "collection-1", Name: "Space Collection" }]);
             if (params.IncludeItemTypes === "MusicAlbum") return page([{ Id: "album-1", Name: "Space Album" }]);
-            return page([{ Id: "media-1", MediaSources: [{ MediaStreams: [{ Language: "Space English" }] }] }]);
+            return page([{ Id: "media-1", MediaStreams: [{ Language: "Space English" }] }]);
         }
-        if (path === "Persons") return page([{ Id: params.PersonTypes === "Director" ? "director" : "actor" }]);
+        if (path === "Persons") return page([{
+            Id: params.PersonTypes === "Director" ? "director" : "actor",
+            Name: params.PersonTypes === "Director" ? "Space Director" : "Space Actor"
+        }]);
         throw new Error(`Unexpected lookup: ${path}`);
     }, ["Actor", "Director", "Genre", "Tag", "Studio", "Collection", "Artist", "Album", "Language", "Title"], "Space");
-    assert.equal(metadataCalls, 2);
+    assert.equal(metadataCalls, 1);
     assert.ok(filters.some(filter => filter.SearchTerm === "Space"));
     assert.ok(filters.some(filter => filter.PersonIds === "actor"));
     assert.ok(filters.some(filter => filter.PersonIds === "director"));
@@ -325,8 +521,11 @@ test("all five modes are available and Title uses movie search rather than metad
 for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
     test(`${mode} scans media metadata case-insensitively and uses OR filters`, async () => {
         const request = async (path, params) => {
+            if (path === "Items/Filters2" || path === "Items/Filters") {
+                throw Object.assign(new Error("not available"), { status: 404 });
+            }
             assert.equal(path, "Items");
-            assert.equal(params.Fields, key);
+            assert.equal(params.Fields, mode === "Genre" ? "Genres" : undefined);
             assert.equal(params.ParentId, "library");
             return page([{ Id: "1", [key]: ["Science Fiction", "science documentary", "Comedy", "Science Fiction"] }], 1);
         };
@@ -341,7 +540,9 @@ for (const [mode, role] of [["Actor", "Actor,GuestStar"], ["Director", "Director
         const calls = [];
         const request = async (path, params) => {
             calls.push({ path, params });
-            return params.StartIndex === 0 ? page([{ Id: "a" }, { Id: "b" }], 3) : page([{ Id: "c" }], 3);
+            return params.StartIndex === 0
+                ? page([{ Id: "a", Name: "Smith A" }, { Id: "b", Name: "Smith B" }], 3)
+                : page([{ Id: "c", Name: "Smith C" }], 3);
         };
         const filters = await resolveFilters(request, mode, "smith", "library");
         assert.deepEqual(filters, [{ PersonIds: "a,b,c", PersonTypes: role }]);
@@ -394,7 +595,7 @@ test("actor/director movie credits are verified even when the server ignores Per
         { ...movie(3), People: [{ Id: "someone", Type: "Director" }, { Id: "ridley", Type: "Actor" }] }
     ];
     const search = new MovieSearch(async (_path, params) => {
-        assert.equal(params.Fields, "People");
+        assert.equal(params.Fields, "People,PrimaryImageAspectRatio");
         return page(all.slice(params.StartIndex, params.StartIndex + 1), all.length);
     }, [{ PersonIds: "RID-LEY", PersonTypes: "Director" }]);
     assert.deepEqual(await search.next(), [all[1]]);

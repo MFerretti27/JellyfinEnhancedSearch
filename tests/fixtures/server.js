@@ -8,9 +8,9 @@ const { MODES, validateSettings, selectionBehavior } = require("../../web/jellyd
 let settings = { VisibleFilters: [...MODES], AllowMultipleSelection: true, MatchMode: "OR" };
 
 const movies = [
-    { Id: "alien", Name: "Alien", Type: "Movie", ProductionYear: 1979, Genres: ["Science Fiction"], Tags: ["Space"], People: [{ Id: "sigourney", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
-    { Id: "blade", Name: "Blade Runner", Type: "Movie", ProductionYear: 1982, Genres: ["Science Fiction"], Tags: ["Dystopia"], People: [{ Id: "harrison", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
-    { Id: "cameo", Name: "Director Cameo", Type: "Movie", Genres: ["Comedy"], Tags: ["Cameo"], People: [{ Id: "ridley", Role: "Actor" }] },
+    { Id: "alien", Name: "Alien", Type: "Movie", ProductionYear: 1979, Genres: ["Science Fiction", "Action", "Anime"], Tags: ["Space", "Space Opera"], StudioIds: ["columbia"], UserData: { Played: false, IsFavorite: false }, MediaStreams: [{ Language: "eng" }], People: [{ Id: "sigourney", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
+    { Id: "blade", Name: "Blade Runner", Type: "Movie", ProductionYear: 1982, Genres: ["Science Fiction"], Tags: ["Dystopia"], StudioIds: ["columbia"], UserData: { Played: true, IsFavorite: true }, People: [{ Id: "harrison", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
+    { Id: "cameo", Name: "Director Cameo", Type: "Movie", Genres: ["Comedy"], Tags: ["Cameo"], StudioIds: ["paramount"], People: [{ Id: "ridley", Role: "Actor" }] },
     { Id: "studio-1", Name: "Columbia Pictures", Type: "Studio", Genres: ["Drama"], Tags: ["Studio"] },
     { Id: "collection-1", Name: "Space Collection", Type: "BoxSet", Genres: ["Adventure"], Tags: ["Collection"] },
     { Id: "artist-1", Name: "David Bowie", Type: "MusicArtist", Genres: ["Rock"], Tags: ["Artist"] },
@@ -20,15 +20,25 @@ const movies = [
         Id: `media-${Type}`, Name: `Mixed ${Type}`, Type, Genres: ["Mixed"], Tags: ["Mixed"],
         People: [{ Id: "ridley", Role: "Director" }]
     })),
-    ...Array.from({ length: 65 }, (_, index) => ({
+    ...Array.from({ length: 225 }, (_, index) => ({
         Id: `space-${index}`, Name: `Space Movie ${String(index).padStart(2, "0")}`,
-        Type: "Movie", Genres: ["Science Fiction"], Tags: ["Space"], People: []
-    }))
+        Type: "Movie", Genres: ["Science Fiction", index < 110 ? "Action" : "Anime"],
+        Tags: ["Space"], People: [{ Id: "sigourney", Role: "Actor" }]
+    })),
+    ...["Series", "Audio"].flatMap(Type => Array.from({ length: 205 }, (_, index) => ({
+        Id: `space-${Type}-${index}`, Name: `Space ${Type} ${String(index).padStart(3, "0")}`,
+        Type, Genres: ["Science Fiction"], Tags: ["Space"],
+        People: [{ Id: "sigourney", Role: "Actor" }]
+    })))
 ];
 const people = [
-    { Id: "sigourney", Name: "Sigourney Weaver" },
-    { Id: "harrison", Name: "Harrison Ford" },
-    { Id: "ridley", Name: "Ridley Scott" }
+    { Id: "sigourney", Name: "Sigourney Weaver", ImageTags: { Primary: "sigourney-primary" } },
+    { Id: "harrison", Name: "Harrison Ford", ImageTags: { Primary: "harrison-primary" } },
+    { Id: "ridley", Name: "Ridley Scott", ImageTags: { Primary: "ridley-primary" } }
+];
+const studios = [
+    { Id: "columbia", Name: "Columbia Pictures" },
+    { Id: "paramount", Name: "Paramount Pictures" }
 ];
 
 const server = http.createServer((request, response) => {
@@ -54,6 +64,16 @@ const server = http.createServer((request, response) => {
             : path.join(__dirname, "../../web/jellydiscover.js");
         response.setHeader("Content-Type", url.pathname === "/" ? "text/html" : "text/javascript");
         response.end(fs.readFileSync(file));
+        return;
+    }
+    if (/^\/jellyfin\/Items\/[^/]+\/Images\/Primary$/.test(url.pathname)) {
+        if (url.searchParams.get("api_key") !== "fixture-token") {
+            response.writeHead(403);
+            response.end();
+            return;
+        }
+        response.setHeader("Content-Type", "image/svg+xml");
+        response.end('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="240"><rect width="100%" height="100%" fill="#355"/><circle cx="80" cy="75" r="35" fill="#ddd"/><path d="M20 220c5-55 115-55 120 0" fill="#ddd"/></svg>');
         return;
     }
     response.setHeader("Content-Type", "application/json");
@@ -94,11 +114,20 @@ const server = http.createServer((request, response) => {
     const params = url.searchParams;
     let result;
     if (url.pathname === "/jellyfin/Studios") {
-        result = movies.filter(movie => movie.Type === "Studio").filter(studio =>
+        result = studios.filter(studio =>
             studio.Name.toLowerCase().includes(params.get("SearchTerm")?.toLowerCase() || ""));
     } else if (url.pathname === "/jellyfin/Artists") {
         result = movies.filter(movie => movie.Type === "MusicArtist").filter(artist =>
             artist.Name.toLowerCase().includes(params.get("SearchTerm")?.toLowerCase() || ""));
+    } else if (url.pathname === "/jellyfin/Items/Filters2") {
+        const includedTypes = params.get("IncludeItemTypes")?.split(",") || [];
+        const filteredMovies = includedTypes.length
+            ? movies.filter(movie => includedTypes.includes(movie.Type))
+            : movies;
+        result = {
+            Genres: [...new Set(filteredMovies.flatMap(movie => movie.Genres))].map((Name, index) => ({ Name, Id: `genre-${index}` })),
+            Tags: [...new Set(filteredMovies.flatMap(movie => movie.Tags))]
+        };
     } else if (url.pathname === "/jellyfin/Items/Filters") {
         result = {
             Genres: [...new Set(movies.flatMap(movie => movie.Genres))],
@@ -107,16 +136,20 @@ const server = http.createServer((request, response) => {
     } else if (url.pathname === "/jellyfin/Persons") {
         const roles = params.get("PersonTypes").split(",");
         result = people.filter(person => person.Name.toLowerCase().includes(params.get("SearchTerm").toLowerCase()) &&
-            movies.some(movie => movie.People.some(credit => credit.Id === person.Id && roles.includes(credit.Role))));
+            movies.some(movie => (movie.People || []).some(credit =>
+                credit.Id === person.Id && roles.includes(credit.Role))));
     } else if (url.pathname === "/jellyfin/Items") {
         result = movies.filter(movie => {
+            if (params.has("Ids") && !params.get("Ids").split(",").includes(movie.Id)) return false;
             if (params.has("IncludeItemTypes") && !params.get("IncludeItemTypes").split(",").includes(movie.Type)) return false;
             if (params.has("ExcludeItemTypes") && params.get("ExcludeItemTypes").split(",").includes(movie.Type)) return false;
             if (params.has("SearchTerm") && !movie.Name.toLowerCase().includes(params.get("SearchTerm").toLowerCase())) return false;
             for (const key of ["Genres", "Tags"]) {
                 if (params.has(key) && !movie[key].some(value => params.get(key).split("|").includes(value))) return false;
             }
-            return !params.has("PersonIds") || movie.People.some(credit =>
+            if (params.has("StudioIds") &&
+                (!movie.StudioIds || !movie.StudioIds.some(id => params.get("StudioIds").split(",").includes(id)))) return false;
+            return !params.has("PersonIds") || (movie.People || []).some(credit =>
                 params.get("PersonIds").split(",").includes(credit.Id) &&
                 params.get("PersonTypes").split(",").includes(credit.Role));
         }).sort((a, b) => a.Name.localeCompare(b.Name));

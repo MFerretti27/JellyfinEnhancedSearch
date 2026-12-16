@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title description">
+  <title id="title">Jellyfin Enhanced Search</title>
+  <desc id="description">A search bar with filter buttons and grouped movie and television results illustrates enhanced media discovery.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#11172e"/>
+      <stop offset="1" stop-color="#080c19"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="1" y2="1">
+      <stop stop-color="#51e1f3"/>
+      <stop offset="1" stop-color="#8265ee"/>
+    </linearGradient>
+    <linearGradient id="poster1" x2="1" y2="1">
+      <stop stop-color="#455ebc"/>
+      <stop offset="1" stop-color="#142342"/>
+    </linearGradient>
+    <linearGradient id="poster2" x2="1" y2="1">
+      <stop stop-color="#b35f79"/>
+      <stop offset="1" stop-color="#322145"/>
+    </linearGradient>
+    <linearGradient id="poster3" x2="1" y2="1">
+      <stop stop-color="#418d99"/>
+      <stop offset="1" stop-color="#142c46"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#background)"/>
+  <circle cx="980" cy="170" r="290" fill="#604bc2" opacity=".08"/>
+  <circle cx="270" cy="660" r="250" fill="#2ad7ee" opacity=".06"/>
+
+  <g font-family="Arial, Helvetica, sans-serif">
+    <rect x="76" y="106" width="8" height="74" rx="4" fill="url(#accent)"/>
+    <text x="106" y="138" fill="#f7faff" font-size="34" font-weight="700">Jellyfin Enhanced Search</text>
+    <text x="108" y="177" fill="#aebdd5" font-size="23">Find more in your media library.</text>
+
+    <rect x="77" y="225" width="446" height="64" rx="14" fill="#18243c" stroke="#52cfe9" stroke-width="2"/>
+    <circle cx="111" cy="255" r="11" fill="none" stroke="#88e6f4" stroke-width="4"/>
+    <path d="M119 263l9 9" stroke="#88e6f4" stroke-width="4" stroke-linecap="round"/>
+    <text x="147" y="265" fill="#eaf9ff" font-size="26">Search your library</text>
+
+    <g font-size="18" font-weight="700">
+      <rect x="77" y="312" width="83" height="42" rx="21" fill="url(#accent)"/>
+      <text x="118" y="339" text-anchor="middle" fill="#10182b">Title</text>
+      <rect x="170" y="312" width="89" height="42" rx="21" fill="#18243c" stroke="#526982"/>
+      <text x="214" y="339" text-anchor="middle" fill="#dce8f7">Genre</text>
+      <rect x="269" y="312" width="73" height="42" rx="21" fill="#18243c" stroke="#526982"/>
+      <text x="305" y="339" text-anchor="middle" fill="#dce8f7">Tag</text>
+      <rect x="352" y="312" width="84" height="42" rx="21" fill="#18243c" stroke="#526982"/>
+      <text x="394" y="339" text-anchor="middle" fill="#dce8f7">Actor</text>
+      <rect x="446" y="312" width="104" height="42" rx="21" fill="#18243c" stroke="#526982"/>
+      <text x="498" y="339" text-anchor="middle" fill="#dce8f7">Director</text>
+    </g>
+    <text x="79" y="415" fill="#dce8f7" font-size="23">Search by title, genre, people,</text>
+    <text x="79" y="448" fill="#dce8f7" font-size="23">tags and more.</text>
+    <text x="79" y="509" fill="#8fa2be" font-size="19">Discover movies, TV, music and beyond.</text>
+  </g>
+
+  <g transform="translate(630 105)" font-family="Arial, Helvetica, sans-serif">
+    <rect x="12" y="16" width="560" height="516" rx="25" fill="#030610" opacity=".55"/>
+    <rect width="560" height="516" rx="25" fill="#172139" stroke="#405477" stroke-width="2"/>
+    <rect width="560" height="52" rx="25" fill="#202c47"/>
+    <rect y="27" width="560" height="25" fill="#202c47"/>
+    <circle cx="29" cy="26" r="5" fill="#5ad8ef"/>
+    <circle cx="47" cy="26" r="5" fill="#8e82f3"/>
+    <circle cx="65" cy="26" r="5" fill="#5d7396"/>
+    <text x="28" y="100" fill="#f5f8ff" font-size="23" font-weight="700">Movies</text>
+    <g transform="translate(28 121)">
+      <rect width="144" height="196" rx="10" fill="url(#poster1)"/>
+      <circle cx="73" cy="66" r="30" fill="#c6d6ff" opacity=".35"/>
+      <path d="M0 160l44-57 32 41 22-24 46 43v23q0 10-10 10H10q-10 0-10-10z" fill="#18223f" opacity=".8"/>
+      <rect x="165" width="144" height="196" rx="10" fill="url(#poster2)"/>
+      <circle cx="237" cy="76" r="36" fill="#f0c2d0" opacity=".28"/>
+      <path d="M165 162q72-74 144 0v24q0 10-10 10H175q-10 0-10-10z" fill="#281e39" opacity=".8"/>
+      <rect x="330" width="144" height="196" rx="10" fill="url(#poster3)"/>
+      <path d="M330 155l43-42 33 29 32-62 36 76v30q0 10-10 10H340q-10 0-10-10z" fill="#122d42" opacity=".8"/>
+      <circle cx="404" cy="64" r="28" fill="#bcf7ed" opacity=".25"/>
+    </g>
+    <g fill="#8095b3">
+      <rect x="28" y="330" width="100" height="8" rx="4"/>
+      <rect x="193" y="330" width="112" height="8" rx="4"/>
+      <rect x="358" y="330" width="94" height="8" rx="4"/>
+    </g>
+    <text x="28" y="394" fill="#f5f8ff" font-size="23" font-weight="700">TV Shows</text>
+    <g fill="#344760">
+      <rect x="28" y="414" width="144" height="73" rx="9"/>
+      <rect x="193" y="414" width="144" height="73" rx="9"/>
+      <rect x="358" y="414" width="144" height="73" rx="9"/>
+    </g>
+    <g fill="#77d7e9" opacity=".55">
+      <path d="M91 435l20 15-20 15z"/>
+      <path d="M256 435l20 15-20 15z"/>
+      <path d="M421 435l20 15-20 15z"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Jellyfin.Plugin.JellyfinEnhancedSearch</AssemblyName>
+    <RootNamespace>Jellyfin.Plugin.JellyfinEnhancedSearch</RootNamespace>
+    <Version>1.1.0</Version>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Jellyfin.Controller" Version="12.4.0" />
+    <PackageReference Include="Jellyfin.Model" Version="12.4.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Configuration/configPage.html" />
+    <EmbeddedResource Include="Web/jellyfinenhancedsearch.js" />
+  </ItemGroup>
+  <Target Name="PackagePlugin" DependsOnTargets="Build">
+    <PropertyGroup>
+      <PackageRoot>$(MSBuildProjectDirectory)/../../artifacts</PackageRoot>
+      <PackageStage>$(PackageRoot)/JellyfinEnhancedSearch_$(Version)</PackageStage>
+    </PropertyGroup>
+    <RemoveDir Directories="$(PackageStage)" />
+    <MakeDir Directories="$(PackageStage)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PackageStage)" />
+    <ZipDirectory SourceDirectory="$(PackageStage)" DestinationFile="$(PackageRoot)/JellyfinEnhancedSearch_$(Version).zip" Overwrite="true" />
+  </Target>
+</Project>

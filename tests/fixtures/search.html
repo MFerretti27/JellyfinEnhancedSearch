@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>JellyfinEnhancedSearch integration fixture</title>
+    <style>
+        body { background: #181818; color: #eee; font: 16px sans-serif; margin: 2em; }
+        input { width: 100%; box-sizing: border-box; padding: .8em; font: inherit; }
+        .searchFieldsInner { max-width: 60em; margin: auto; }
+        .padded-left { padding-left: 1em; } .padded-right { padding-right: 1em; }
+        button { font: inherit; padding: .7em; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>JellyfinEnhancedSearch integration fixture (not a live Jellyfin server)</h1>
+    <main id="searchPage">
+        <div class="searchFields">
+            <div class="searchFieldsInner">
+                <label for="searchTextInput">Search</label>
+                <input id="searchTextInput" class="searchfields-txtSearch" type="text">
+            </div>
+        </div>
+        <div class="searchResults">Native search results</div>
+    </main>
+    <script>
+        window.ApiClient = {
+            getCurrentUserId: () => "fixture-user",
+            accessToken: () => "fixture-token",
+            serverId: () => "fixture-server",
+            getUrl: (path, params) => {
+                const query = new URLSearchParams(params);
+                if (path.includes("/Images/")) query.set("api_key", "fixture-token");
+                return `/jellyfin/${path}?${query}`;
+            },
+            ajax: options => fetch(options.url, {
+                method: options.type,
+                headers: { ...options.headers, "X-Emby-Token": "fixture-token" },
+                signal: options.signal
+            })
+        };
+    </script>
+    <script src="/jellyfinenhancedsearch.js"></script>
+</body>
+</html>

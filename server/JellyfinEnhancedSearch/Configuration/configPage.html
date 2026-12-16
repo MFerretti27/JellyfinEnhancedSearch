@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <title>Jellyfin Enhanced Search</title>
+</head>
+<body>
+    <div id="jellyfinEnhancedSearchConfigurationPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-checkbox,emby-button,emby-select">
+        <div data-role="content">
+            <div class="content-primary">
+                <h1>Jellyfin Enhanced Search</h1>
+                <p><label><input id="jellyfinEnhancedSearchEnabled" type="checkbox" checked disabled> Enable Jellyfin Enhanced Search</label></p>
+                <p>Save and refresh Jellyfin to apply this setting. When disabled, native search is used.</p>
+                <p id="jellyfinEnhancedSearchReorderHelp">Choose which buttons everyone sees. Drag a handle to reorder, or focus it and use the Up / Down arrow keys. Save to apply changes.</p>
+                <p>Hiding every filter restores native search.</p>
+                <form id="jellyfinEnhancedSearchSettingsForm">
+                    <fieldset id="jellyfinEnhancedSearchSettingsFields" disabled class="verticalSection verticalSection-extrabottompadding">
+                        <legend><h3 class="sectionTitle">Search buttons</h3></legend>
+                        <div id="jellyfinEnhancedSearchFilterRows"></div>
+                    </fieldset>
+                    <fieldset id="jellyfinEnhancedSearchBehaviorFields" disabled class="verticalSection verticalSection-extrabottompadding">
+                        <legend><h3 class="sectionTitle">Selection behavior</h3></legend>
+                        <template id="jellyfinEnhancedSearchDefaultOptions">
+                            <option value="Title" selected>Title</option>
+                            <option value="Genre">Genre</option>
+                            <option value="Tag">Tag</option>
+                            <option value="Actor">Actor</option>
+                            <option value="Director">Director</option>
+                            <option value="Studio">Studio</option>
+                            <option value="Collection">Collection</option>
+                            <option value="Artist">Artist</option>
+                            <option value="Album">Album</option>
+                            <option value="Language">Language</option>
+                        </template>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="jellyfinEnhancedSearchDefaultSelection">Default selection</label>
+                            <select is="emby-select" id="jellyfinEnhancedSearchDefaultSelection" class="emby-select"></select>
+                        </div>
+                        <p>The default filter is selected when Search opens. If it's hidden, the first visible filter is used instead.</p>
+                        <p><label><input id="jellyfinEnhancedSearchAllowMultiple" type="checkbox"> Allow multiple filter selections</label></p>
+                        <template id="jellyfinEnhancedSearchMatchOptions">
+                            <option value="OR">OR - match any selected field</option>
+                            <option value="AND">AND - match every selected field</option>
+                        </template>
+                        <div id="jellyfinEnhancedSearchMatchModeContainer" hidden>
+                            <div class="selectContainer">
+                                <label class="selectLabel" for="jellyfinEnhancedSearchMatchMode">Combine selected filters using</label>
+                                <select is="emby-select" id="jellyfinEnhancedSearchMatchMode" class="emby-select"></select>
+                            </div>
+                            <p>For example, select Title and Actor and search for "Alien":</p>
+                            <ul>
+                                <li><strong>OR:</strong> Finds media with "Alien" in the title or an actor's name (or both).</li>
+                                <li><strong>AND:</strong> Finds media with "Alien" in both the title and an actor's name.</li>
+                            </ul>
+                        </div>
+                    </fieldset>
+                </form>
+                <p id="jellyfinEnhancedSearchSettingsStatus" role="status" aria-live="polite"></p>
+                <button id="jellyfinEnhancedSearchSave" is="emby-button" type="submit" form="jellyfinEnhancedSearchSettingsForm" class="raised button-submit" disabled>
+                    <span>Save</span>
+                </button>
+            </div>
+        </div>
+<style>
+                    #jellyfinEnhancedSearchConfigurationPage #jellyfinEnhancedSearchFilterRows {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 8px;
+                        margin-bottom: 16px;
+                        max-height: 400px;
+                        overflow-y: auto;
+                        border: 1px solid rgba(127, 140, 141, 0.24);
+                        border-radius: 8px;
+                        padding: 12px;
+                        background: rgba(0, 0, 0, 0.1);
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row {
+                        display: flex;
+                        align-items: center;
+                        gap: 12px;
+                        padding: 8px 12px;
+                        background: var(--cardBackgroundColor);
+                        border-radius: 6px;
+                        border: 1px solid rgba(127, 140, 141, 0.16);
+                        cursor: move;
+                        user-select: none;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row:hover {
+                        background: rgba(255, 255, 255, 0.05);
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row input[type="checkbox"] {
+                        width: 18px;
+                        height: 18px;
+                        flex-shrink: 0;
+                        cursor: pointer;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-name {
+                        flex: 1;
+                        font-size: 0.95em;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-handle {
+                        flex-shrink: 0;
+                        cursor: grab;
+                        color: var(--labelTextColor);
+                        font-size: 0.9em;
+                        border: 0;
+                        padding: 4px;
+                        background: transparent;
+                        font: inherit;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-handle:focus-visible {
+                        outline: 2px solid currentColor;
+                        outline-offset: 2px;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-handle:active {
+                        cursor: grabbing;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row.dragging {
+                        opacity: 0.5;
+                        background: rgba(100, 150, 200, 0.1);
+                    }
+                </style>
+
+        <style>
+                    #jellyfinEnhancedSearchConfigurationPage .verticalSection { border: 1px solid rgba(255,255,255,.12); border-radius: .5em; padding: .5em 1.2em 1em; margin: 0 0 1.5em; }
+                    #jellyfinEnhancedSearchConfigurationPage .verticalSection legend { padding: 0 .4em; }
+                    #jellyfinEnhancedSearchConfigurationPage .verticalSection legend h3 { margin: 0; }
+                </style>
+                <script>
+            (function () {
+                "use strict";
+                const page = document.querySelector("#jellyfinEnhancedSearchConfigurationPage");
+                const form = page.querySelector("#jellyfinEnhancedSearchSettingsForm");
+                const fields = page.querySelector("#jellyfinEnhancedSearchSettingsFields");
+                const behaviorFields = page.querySelector("#jellyfinEnhancedSearchBehaviorFields");
+                const rows = page.querySelector("#jellyfinEnhancedSearchFilterRows");
+                const status = page.querySelector("#jellyfinEnhancedSearchSettingsStatus");
+                const save = page.querySelector("#jellyfinEnhancedSearchSave");
+                const enabled = page.querySelector("#jellyfinEnhancedSearchEnabled");
+                const allowMultiple = page.querySelector("#jellyfinEnhancedSearchAllowMultiple");
+                const matchMode = page.querySelector("#jellyfinEnhancedSearchMatchMode");
+                const matchModeContainer = page.querySelector("#jellyfinEnhancedSearchMatchModeContainer");
+                const defaultSelection = page.querySelector("#jellyfinEnhancedSearchDefaultSelection");
+                const defaultTemplate = page.querySelector("#jellyfinEnhancedSearchDefaultOptions");
+                const matchTemplate = page.querySelector("#jellyfinEnhancedSearchMatchOptions");
+                defaultSelection.append(defaultTemplate.content.cloneNode(true));
+                matchMode.append(matchTemplate.content.cloneNode(true));
+                function updateMatchModeVisibility() {
+                    matchModeContainer.hidden = !allowMultiple.checked;
+                    matchMode.disabled = !allowMultiple.checked;
+                }
+                allowMultiple.addEventListener("change", updateMatchModeVisibility);
+                function updateEnabledState() {
+                    fields.disabled = !enabled.checked;
+                    behaviorFields.disabled = !enabled.checked;
+                }
+                enabled.addEventListener("change", updateEnabledState);
+                const allowed = ["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"];
+                let configuration;
+                let controller;
+                let generation = 0;
+                let drag;
+
+                async function request(method, body, signal) {
+                    const client = window.ApiClient;
+                    if (!client || typeof client.getUrl !== "function") {
+                        throw new Error("Jellyfin's API client is unavailable. Reopen this settings page.");
+                    }
+                    const token = typeof client.accessToken === "function" ? client.accessToken() : "";
+                    const userId = typeof client.getCurrentUserId === "function" ? client.getCurrentUserId() : "";
+                    if (!token || !userId) throw new Error("Sign in as an administrator to manage these settings.");
+                    const url = typeof client.getUrl === "function"
+                        ? client.getUrl("JellyfinEnhancedSearch/Settings")
+                        : "/JellyfinEnhancedSearch/Settings";
+                    let response;
+                    if (typeof client.ajax === "function") {
+                        response = await client.ajax({
+                            type: method,
+                            url,
+                            dataType: "json",
+                            data: body ? JSON.stringify(body) : undefined,
+                            contentType: "application/json",
+                            headers: { "Accept": "application/json" },
+                            signal
+                        });
+                    } else {
+                        response = await fetch(url, {
+                            method, signal, credentials: "same-origin",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "Accept": "application/json",
+                                "X-Emby-Token": token
+                            },
+                            ...(body ? { body: JSON.stringify(body) } : {})
+                        });
+                    }
+                    if (typeof client.accessToken === "function" && client.accessToken() !== token) {
+                        throw new Error("Your session changed. Reopen this settings page.");
+                    }
+                    if (response && response.status === 401) {
+                        throw new Error("Jellyfin authentication expired. Sign in again, then reopen this settings page.");
+                    }
+                    if (response && response.status === 403) {
+                        throw new Error("Jellyfin denied the administrator request. Sign in with an administrator account.");
+                    }
+                    if (response && typeof response.status === "number" && !response.ok) {
+                        throw new Error(`Settings request failed (HTTP ${response.status}).`);
+                    }
+                    if (method === "GET") {
+                        if (typeof response?.json === "function") return await response.json();
+                        return response;
+                    }
+                    return undefined;
+                }
+
+                function announceOrder(row) {
+                    const position = [...rows.children].indexOf(row) + 1;
+                    status.textContent = `${row.dataset.filter} moved to position ${position} of ${rows.children.length}. Save to apply to everyone.`;
+                }
+
+                function clearDrag(restoreOrder = false) {
+                    if (!drag) return;
+                    if (restoreOrder) rows.replaceChildren(...drag.originalOrder);
+                    if (drag.handle && drag.handle.classList) drag.handle.classList.remove("dragging");
+                    for (const candidate of rows.children) candidate.classList.remove("dragging");
+                    drag = undefined;
+                }
+
+                page.addEventListener("keydown", event => {
+                    if (event.key === "Escape" && drag) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        clearDrag(true);
+                        status.textContent = "Reorder cancelled. No order changes were made.";
+                    }
+                });
+
+                rows.addEventListener("dragover", event => {
+                    if (!drag || fields.disabled) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    const dragging = drag.row;
+                    const candidates = [...rows.children].filter(candidate => candidate !== dragging);
+                    const after = candidates.reduce((closest, candidate) => {
+                        const box = candidate.getBoundingClientRect();
+                        const offset = event.clientY - box.top - box.height / 2;
+                        return offset < 0 && offset > closest.offset
+                            ? { offset, element: candidate }
+                            : closest;
+                    }, { offset: Number.NEGATIVE_INFINITY }).element;
+                    if (!after) rows.appendChild(dragging);
+                    else rows.insertBefore(dragging, after);
+                });
+                rows.addEventListener("drop", event => {
+                    if (!drag || fields.disabled) return;
+                    event.preventDefault();
+                    drag.dropped = true;
+                });
+
+                function render(visible) {
+                    clearDrag();
+                    rows.replaceChildren();
+                    const order = [...visible, ...allowed.filter(name => !visible.includes(name))];
+                    for (const name of order) {
+                        const row = document.createElement("div");
+                        row.dataset.filter = name;
+                        const checkbox = document.createElement("input");
+                        checkbox.type = "checkbox";
+                        checkbox.id = `jellyfinEnhancedSearchFilter${name}`;
+                        checkbox.checked = visible.includes(name);
+                        const nameLabel = document.createElement("label");
+                        nameLabel.className = "jellyfinenhancedsearch-filter-name";
+                        nameLabel.htmlFor = checkbox.id;
+                        nameLabel.textContent = name;
+                        const handle = document.createElement("button");
+                        handle.type = "button";
+                        handle.className = "jellyfinenhancedsearch-filter-handle";
+                        handle.textContent = "⋮⋮";
+                        handle.setAttribute("aria-label", `Reorder ${name}`);
+                        handle.setAttribute("aria-describedby", "jellyfinEnhancedSearchReorderHelp");
+                        handle.addEventListener("keydown", event => {
+                            if (fields.disabled || drag || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const sibling = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
+                            if (!sibling) {
+                                status.textContent = `${name} is already ${event.key === "ArrowUp" ? "first" : "last"}.`;
+                                return;
+                            }
+                            if (event.key === "ArrowUp") rows.insertBefore(row, sibling);
+                            else rows.insertBefore(sibling, row);
+                            handle.focus();
+                            announceOrder(row);
+                        });
+                        row.draggable = true;
+                        handle.setAttribute("draggable", "true");
+                        row.className = "jellyfinenhancedsearch-filter-row";
+                        row.addEventListener("dragstart", event => {
+                            if (fields.disabled) {
+                                event.preventDefault();
+                                return;
+                            }
+                            drag = { row, handle, originalOrder: [...rows.children], dropped: false };
+                            row.classList.add("dragging");
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData("text/plain", name);
+                        });
+                        row.addEventListener("dragend", () => {
+                            if (drag && drag.row === row) clearDrag(!drag.dropped);
+                        });
+                        row.append(checkbox, nameLabel, handle);
+                        rows.append(row);
+                    }
+                }
+
+                async function load() {
+                    clearDrag();
+                    if (controller) controller.abort();
+                    controller = new AbortController();
+                    const id = ++generation;
+                    fields.disabled = true;
+                    behaviorFields.disabled = true;
+                    enabled.disabled = true;
+                    save.disabled = true;
+                    configuration = undefined;
+                    status.textContent = "Loading server settings...";
+                    try {
+                        const settings = await request("GET", undefined, controller.signal);
+                        if (id !== generation) return;
+                        const visible = settings.VisibleFilters;
+                        const isEnabled = settings.Enabled ?? true;
+                        const multiple = settings.AllowMultipleSelection ?? false;
+                        const matching = settings.MatchMode ?? "OR";
+                        const initialSelection = settings.DefaultSelection ?? "Title";
+                        if (!Array.isArray(visible) || visible.some(name => !allowed.includes(name)) ||
+                            new Set(visible).size !== visible.length || typeof isEnabled !== "boolean" || typeof multiple !== "boolean" ||
+                            !["OR", "AND"].includes(matching) || !allowed.includes(initialSelection)) {
+                            throw new Error("Server returned unsupported filter settings.");
+                        }
+                        configuration = settings;
+                        render(visible);
+                        enabled.checked = isEnabled;
+                        allowMultiple.checked = multiple;
+                        matchMode.value = matching;
+                        updateMatchModeVisibility();
+                        defaultSelection.value = initialSelection;
+                        enabled.disabled = false;
+                        updateEnabledState();
+                        save.disabled = false;
+                        status.textContent = "Settings apply to all users after reopening Search or refreshing Jellyfin.";
+                    } catch (error) {
+                        if (id !== generation || error.name === "AbortError") return;
+                        status.textContent = `${error.message} Reopen this settings page to retry loading.`;
+                        console.error("[Jellyfin Enhanced Search] Settings load failed.", error);
+                    }
+                }
+
+                form.addEventListener("submit", async event => {
+                    event.preventDefault();
+                    if (!configuration || save.disabled) return;
+                    clearDrag();
+                    const visible = [...rows.children]
+                        .filter(row => row.querySelector("input").checked)
+                        .map(row => row.dataset.filter);
+                    const id = generation;
+                    fields.disabled = true;
+                    behaviorFields.disabled = true;
+                    enabled.disabled = true;
+                    save.disabled = true;
+                    status.textContent = "Saving server settings...";
+                    try {
+                        const settings = {
+                            Enabled: enabled.checked,
+                            VisibleFilters: visible,
+                            AllowMultipleSelection: allowMultiple.checked,
+                            MatchMode: matchMode.value,
+                            DefaultSelection: defaultSelection.value
+                        };
+                        await request("PUT", settings, controller.signal);
+                        if (id !== generation) return;
+                        configuration = settings;
+                        status.textContent = "Saved for all users. Reopen Search or refresh Jellyfin to see the changes.";
+                    } catch (error) {
+                        if (id !== generation || error.name === "AbortError") return;
+                        status.textContent = error.message;
+                        console.error("[Jellyfin Enhanced Search] Settings save failed.", error);
+                    } finally {
+                        if (id === generation) {
+                            enabled.disabled = false;
+                            updateEnabledState();
+                            save.disabled = false;
+                        }
+                    }
+                });
+                page.addEventListener("viewshow", load);
+                page.addEventListener("viewhide", () => {
+                    clearDrag();
+                    generation++;
+                    fields.disabled = true;
+                    behaviorFields.disabled = true;
+                    save.disabled = true;
+                    if (controller) controller.abort();
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

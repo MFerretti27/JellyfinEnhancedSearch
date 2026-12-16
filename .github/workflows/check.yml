@@ -1,0 +1,23 @@
+name: Jellyfin Enhanced Search checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run check
+      - run: npm test
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build server/JellyfinEnhancedSearch/JellyfinEnhancedSearch.csproj --configuration Release
+      - run: npm run test:server

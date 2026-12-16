@@ -8,8 +8,8 @@ const { MODES, validateSettings, selectionBehavior } = require("../../web/jellyf
 let settings = { Enabled: true, VisibleFilters: [...MODES], AllowMultipleSelection: false, MatchMode: "OR" };
 
 const movies = [
-    { Id: "alien", Name: "Alien", Type: "Movie", ProductionYear: 1979, Genres: ["Science Fiction", "Action", "Anime"], Tags: ["Space", "Space Opera"], StudioIds: ["columbia"], ParentIds: ["collection-1"], UserData: { Played: false, IsFavorite: false }, MediaStreams: [{ Language: "eng" }], People: [{ Id: "sigourney", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
-    { Id: "blade", Name: "Blade Runner", Type: "Movie", ProductionYear: 1982, Genres: ["Science Fiction"], Tags: ["Dystopia"], StudioIds: ["columbia"], ParentIds: ["collection-1", "collection-2"], UserData: { Played: true, IsFavorite: true }, People: [{ Id: "harrison", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
+    { Id: "alien", Name: "Alien", Type: "Movie", ProductionYear: 1979, Genres: ["Science Fiction", "Action", "Anime"], Tags: ["Space", "Space Opera"], StudioIds: ["columbia"], ParentIds: ["collection-1", "library-1"], UserData: { Played: false, IsFavorite: false }, MediaStreams: [{ Language: "eng" }], People: [{ Id: "sigourney", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
+    { Id: "blade", Name: "Blade Runner", Type: "Movie", ProductionYear: 1982, Genres: ["Science Fiction"], Tags: ["Dystopia"], StudioIds: ["columbia"], ParentIds: ["collection-1", "collection-2", "library-2"], UserData: { Played: true, IsFavorite: true }, People: [{ Id: "harrison", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
     { Id: "cameo", Name: "Director Cameo", Type: "Movie", Genres: ["Comedy"], Tags: ["Cameo"], StudioIds: ["paramount"], People: [{ Id: "ridley", Role: "Actor" }] },
     { Id: "studio-1", Name: "Columbia Pictures", Type: "Studio", Genres: ["Drama"], Tags: ["Studio"] },
     { Id: "collection-1", Name: "Space Collection", Type: "BoxSet", Genres: ["Adventure"], Tags: ["Collection"] },

@@ -36,6 +36,23 @@ await using var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+var startupFilter = new JellyfinEnhancedSearchStartupFilter();
+startupFilter.Configure(_ => { })(app);
+var interceptedConditionalHeadersRemoved = false;
+app.MapGet("/web/index.html", async context =>
+{
+    interceptedConditionalHeadersRemoved = !context.Request.Headers.ContainsKey("If-None-Match")
+        && !context.Request.Headers.ContainsKey("If-Modified-Since")
+        && !context.Request.Headers.ContainsKey("If-Match")
+        && !context.Request.Headers.ContainsKey("If-Unmodified-Since")
+        && !context.Request.Headers.ContainsKey("If-Range")
+        && !context.Request.Headers.ContainsKey("Range");
+    context.Response.Headers.ETag = "\"fixture-etag\"";
+    context.Response.Headers.LastModified = "Mon, 15 Dec 2025 12:00:00 GMT";
+    context.Response.Headers.CacheControl = "public, max-age=3600";
+    context.Response.ContentType = "text/html";
+    await context.Response.Body.WriteAsync(Encoding.UTF8.GetBytes("<html><head><title>Fixture</title></head><body></body></html>"));
+});
 var checks = 0;
 
 void Check(bool condition, string message)
@@ -80,6 +97,20 @@ try
     Check(new PluginServiceRegistrator() is not null,
         "Startup service registrator is available");
     using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+    using var indexRequest = new HttpRequestMessage(HttpMethod.Get, "/web/index.html");
+    indexRequest.Headers.TryAddWithoutValidation("If-None-Match", "\"browser-etag\"");
+    indexRequest.Headers.TryAddWithoutValidation("If-Modified-Since", "Mon, 15 Dec 2025 12:00:00 GMT");
+    indexRequest.Headers.TryAddWithoutValidation("If-Range", "\"browser-etag\"");
+    indexRequest.Headers.TryAddWithoutValidation("Range", "bytes=0-99");
+    using var indexResponse = await client.SendAsync(indexRequest);
+    Check(indexResponse.StatusCode == HttpStatusCode.OK
+        && interceptedConditionalHeadersRemoved
+        && indexResponse.Headers.ETag is null
+        && !indexResponse.Headers.TryGetValues("Last-Modified", out _)
+        && indexResponse.Headers.CacheControl?.NoStore == true,
+        "Intercepted index bypasses conditional cache validators and is marked no-store");
+    Check((await indexResponse.Content.ReadAsStringAsync()).Contains("JELLYFINENHANCEDSEARCH-INJECTED"),
+        "Intercepted index includes the plugin script");
     using var clientScript = await client.GetAsync("/JellyfinEnhancedSearch/Client.js");
     Check(clientScript.StatusCode == HttpStatusCode.OK && clientScript.Content.Headers.ContentType?.MediaType == "application/javascript",
         "Public embedded client script endpoint is available");

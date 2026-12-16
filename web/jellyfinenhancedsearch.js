@@ -270,13 +270,13 @@
             }
         }
 
-        if (!matches.size) {
+        if (!filters || !Array.isArray(filters[key])) {
             let startIndex = 0;
             while (true) {
                 const data = validatePage(await request("Items", {
                     ...scope,
                     Recursive: true,
-                    ...(mode === "Genre" ? { Fields: "Genres" } : {}),
+                    Fields: key,
                     StartIndex: startIndex,
                     Limit: 500,
                     EnableImages: false,
@@ -295,6 +295,15 @@
         }
 
         return [...matches];
+    }
+
+    async function resolveMatchedMetadataEntities(request, mode, term, parentId) {
+        const key = mode === "Genre" ? "Genres" : "Tags";
+        return (await resolveMatchedMetadata(request, mode, term, parentId)).map(name => ({
+            id: name,
+            name,
+            filters: [{ [key]: splitValues([name], "|")[0] }]
+        }));
     }
 
     async function resolveFilters(request, mode, term, parentId) {
@@ -334,7 +343,7 @@
             let startIndex = 0;
             while (true) {
                 const data = validatePage(await request("Items", {
-                    ...scope, IncludeItemTypes: "BoxSet", SearchTerm: term.trim(),
+                    IncludeItemTypes: "BoxSet", SearchTerm: term.trim(),
                     StartIndex: startIndex, Limit: 100, Recursive: true,
                     Fields: "BasicSyncInfo", EnableImages: false
                 }));
@@ -348,7 +357,39 @@
                 if (startIndex >= data.TotalRecordCount) break;
                 if (!data.Items.length) throw new Error("Jellyfin collection pagination stopped before completion.");
             }
-            return [...new Set(ids)].map(value => ({ ParentId: value }));
+            const collectionIds = [...new Set(ids)];
+            if (!collectionIds.length) return [];
+            if (!parentId) return collectionIds.map(value => ({ ParentId: value }));
+
+            const getItemIds = async itemParentId => {
+                const itemIds = new Set();
+                let itemStartIndex = 0;
+                while (true) {
+                    const data = validatePage(await request("Items", {
+                        ParentId: itemParentId, Recursive: true, StartIndex: itemStartIndex,
+                        Limit: 100, EnableImages: false, EnableTotalRecordCount: true,
+                        CollapseBoxSetItems: false
+                    }));
+                    for (const item of data.Items) {
+                        if (!item || typeof item.Id !== "string" || !item.Id) {
+                            throw new Error("Jellyfin returned unsupported item metadata.");
+                        }
+                        itemIds.add(item.Id);
+                    }
+                    itemStartIndex += data.Items.length;
+                    if (itemStartIndex >= data.TotalRecordCount) break;
+                    if (!data.Items.length) throw new Error("Jellyfin item pagination stopped before completion.");
+                }
+                return itemIds;
+            };
+            const libraryItemIds = await getItemIds(parentId);
+            const matchingItemIds = new Set();
+            for (const collectionId of collectionIds) {
+                for (const itemId of await getItemIds(collectionId)) {
+                    if (libraryItemIds.has(itemId)) matchingItemIds.add(itemId);
+                }
+            }
+            return splitValues([...matchingItemIds], ",").map(value => ({ CollectionItemIds: value }));
         }
         if (mode === "Artist") {
             const ids = [];
@@ -491,9 +532,13 @@
             const movies = [];
             while (this.hasMore && movies.length < PAGE_SIZE) {
                 const filter = this.filters[this.groupIndex];
+                const { CollectionItemIds, ...requestFilter } = filter;
+                const collectionIds = CollectionItemIds && new Set(CollectionItemIds.split(","));
                 const data = validatePage(await this.request("Items", {
-                    ...(this.parentId ? { ParentId: this.parentId } : {}),
-                    ...filter,
+                    // Jellyfin may treat ParentId as a direct parent when Ids is supplied.
+                    ...(this.parentId && !CollectionItemIds ? { ParentId: this.parentId } : {}),
+                    ...requestFilter,
+                    ...(CollectionItemIds ? { Ids: CollectionItemIds } : {}),
                     Fields: filter.PersonIds ? "People,PrimaryImageAspectRatio" : "PrimaryImageAspectRatio",
                     ExcludeItemTypes: "Folder,CollectionFolder,UserRootFolder,UserView,Person,Genre,MusicGenre,Studio",
                     Recursive: true,
@@ -507,6 +552,7 @@
                         !movie.Id || typeof movie.Name !== "string") {
                         throw new Error("Jellyfin returned an unsupported media result.");
                     }
+                    if (collectionIds && !collectionIds.has(movie.Id)) continue;
                     if (filter.PersonIds) {
                         if (!Array.isArray(movie.People)) {
                             throw new Error("Jellyfin did not return media credits for role verification.");
@@ -599,7 +645,7 @@
             : String(item.ProductionYear);
     }
 
-    const core = { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText };
+    const core = { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText };
     if (typeof module === "object" && module.exports) {
         module.exports = core;
         return;
@@ -947,12 +993,7 @@
             try {
                 const hasNamedSubsections = ["Genre", "Tag", "Studio"].includes(mode);
                 const entities = mode === "Genre" || mode === "Tag"
-                    ? (await resolveMatchedMetadata(request, mode, term, parentId))
-                        .map(name => ({
-                            id: name,
-                            name,
-                            filters: [{ [mode === "Genre" ? "Genres" : "Tags"]: name }]
-                        }))
+                    ? await resolveMatchedMetadataEntities(request, mode, term, parentId)
                     : await resolveMatchedEntities(request, mode, term, parentId);
                 const matches = await mapConcurrent(entities, MAX_CONCURRENT_SEARCHES, async entity => {
                     if (id !== generation) return;

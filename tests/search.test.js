@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellyfinenhancedsearch.js");
+const { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellyfinenhancedsearch.js");
 
 const movie = id => ({ Id: String(id), Name: `Movie ${id}`, Type: "Movie" });
 const page = (items, total = items.length) => ({ Items: items, TotalRecordCount: total });
@@ -248,6 +248,104 @@ test("Collection creates one filter per distinct matching collection", async () 
     ]), "Collection", "marvel"), /unsupported collection metadata/);
 });
 
+test("Collection media filters intersect collection membership with the selected library", async () => {
+    const calls = [];
+    const filters = await resolveFilters(async (path, params) => {
+        calls.push({ path, params });
+        assert.equal(path, "Items");
+        if (params.IncludeItemTypes === "BoxSet") {
+            assert.equal(params.ParentId, undefined);
+            return page([
+                { Id: "collection-1", Name: "Marvel One" },
+                { Id: "collection-2", Name: "Marvel Two" }
+            ]);
+        }
+        if (params.ParentId === "library") {
+            return page([{ Id: "inside-1" }, { Id: "inside-2" }]);
+        }
+        if (params.ParentId === "collection-1") {
+            return page([{ Id: "inside-1" }, { Id: "outside" }]);
+        }
+        if (params.ParentId === "collection-2") {
+            return page([{ Id: "inside-2" }, { Id: "outside" }]);
+        }
+        assert.fail(`Unexpected ParentId: ${params.ParentId}`);
+    }, "Collection", "marvel", "library");
+
+    assert.deepEqual(filters, [{ CollectionItemIds: "inside-1,inside-2" }]);
+    assert.ok(calls.slice(1).every(call => call.params.Recursive === true));
+    assert.ok(calls.slice(1).every(call => call.params.CollapseBoxSetItems === false));
+    const searchCalls = [];
+    const search = new MovieSearch(async (path, params) => {
+        searchCalls.push({ path, params });
+        return page([movie("inside-1"), movie("outside")]);
+    }, filters, "library");
+    assert.deepEqual(await search.next(), [movie("inside-1")]);
+    assert.equal(searchCalls[0].path, "Items");
+    assert.equal(searchCalls[0].params.ParentId, undefined);
+    assert.equal(searchCalls[0].params.Ids, "inside-1,inside-2");
+    assert.equal(searchCalls[0].params.CollectionItemIds, undefined);
+});
+
+test("Collection skips library lookup when no collection matches", async () => {
+    for (const collections of [[], [
+        { Id: "other-1", Name: "Other One" }, { Id: "other-2", Name: "Other Two" }
+    ]]) {
+        const starts = [];
+        const filters = await resolveFilters(async (path, params) => {
+            assert.equal(path, "Items");
+            assert.equal(params.IncludeItemTypes, "BoxSet");
+            starts.push(params.StartIndex);
+            return page(collections.slice(params.StartIndex, params.StartIndex + 1), collections.length);
+        }, "Collection", "missing", "library");
+        assert.deepEqual(filters, []);
+        assert.deepEqual(starts, collections.length ? [0, 1] : [0]);
+        const search = new MovieSearch(() => assert.fail("must not fetch"), filters, "library");
+        assert.deepEqual(await search.next(), []);
+    }
+});
+
+test("Collection intersects all paginated collection and library results", async () => {
+    const calls = [];
+    const filters = await resolveFilters(async (_path, params) => {
+        calls.push([params.IncludeItemTypes || params.ParentId, params.StartIndex]);
+        if (params.IncludeItemTypes === "BoxSet") {
+            return params.StartIndex === 0
+                ? page([{ Id: "c1", Name: "Space One" }], 2)
+                : page([{ Id: "c2", Name: "Space Two" }], 2);
+        }
+        const pages = {
+            library: [[{ Id: "inside-1" }], [{ Id: "inside-2" }]],
+            c1: [[{ Id: "outside" }], [{ Id: "inside-1" }]],
+            c2: [[{ Id: "inside-1" }], [{ Id: "inside-2" }]]
+        };
+        assert.ok(pages[params.ParentId]);
+        return page(pages[params.ParentId][params.StartIndex], 2);
+    }, "Collection", "space", "library");
+    assert.deepEqual(filters, [{ CollectionItemIds: "inside-1,inside-2" }]);
+    assert.deepEqual(calls, [
+        ["BoxSet", 0], ["BoxSet", 1], ["library", 0], ["library", 1],
+        ["c1", 0], ["c1", 1], ["c2", 0], ["c2", 1]
+    ]);
+});
+
+test("Collection returns no filters when its members are outside the library", async () => {
+    const filters = await resolveFilters(async (_path, params) => {
+        if (params.IncludeItemTypes === "BoxSet") return page([{ Id: "c1", Name: "Space" }]);
+        return page([{ Id: params.ParentId === "library" ? "inside" : "outside" }]);
+    }, "Collection", "space", "library");
+    assert.deepEqual(filters, []);
+    const search = new MovieSearch(() => assert.fail("must not fetch"), filters, "library");
+    assert.deepEqual(await search.next(), []);
+});
+
+test("Collection fails if membership paging stalls", async () => {
+    await assert.rejects(resolveFilters(async (_path, params) => {
+        if (params.IncludeItemTypes === "BoxSet") return page([{ Id: "c1", Name: "Space" }]);
+        return page([], 1);
+    }, "Collection", "space", "library"), /pagination stopped/);
+});
+
 test("Language scans every page without constraining media names to the language term", async () => {
     const calls = [];
     const filters = await resolveFilters(async (path, params) => {
@@ -282,10 +380,41 @@ test("Genre and Tag prefer Filters endpoint and fall back to paginated Items", a
                 throw Object.assign(new Error("missing"), { status: 404 });
             }
             assert.equal(path, "Items");
-            assert.equal(params.Fields, mode === "Genre" ? "Genres" : undefined);
-            return page([{ Id: "1", [key]: ["Action", "Drama"] }], 1);
+            return page([{ Id: "1", ...(params.Fields === key ? { [key]: ["Action", "Drama"] } : {}) }], 1);
         }, mode, "Action", undefined);
         assert.deepEqual(fallback, [{ [key]: "Action" }]);
+    }
+});
+
+test("Genre and Tag only scan items when the requested metadata array is absent", async () => {
+    for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
+        for (const values of [[], ["Drama"]]) {
+            const calls = [];
+            const matches = await resolveMatchedMetadata(async path => {
+                calls.push(path);
+                return { [key]: values };
+            }, mode, "missing");
+            assert.deepEqual(matches, []);
+            assert.deepEqual(calls, ["Items/Filters2"]);
+        }
+        const calls = [];
+        const matches = await resolveMatchedMetadata(async (path, params) => {
+            calls.push(path);
+            if (path === "Items/Filters2") return {};
+            assert.equal(path, "Items");
+            return page([{ Id: "1", ...(params.Fields === key ? { [key]: ["Action"] } : {}) }], 1);
+        }, mode, "action");
+        assert.deepEqual(matches, ["Action"]);
+        assert.deepEqual(calls, ["Items/Filters2", "Items"]);
+    }
+});
+
+test("matched Genre and Tag subsections reject delimiter-containing values", async () => {
+    for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
+        const request = async () => ({ [key]: ["Crime|Drama"] });
+        await assert.rejects(resolveMatchedMetadataEntities(request, mode, "crime"), /cannot be represented/);
+        assert.deepEqual(await resolveMatchedMetadataEntities(async () => ({ [key]: ["Crime"] }), mode, "crime"),
+            [{ id: "Crime", name: "Crime", filters: [{ [key]: "Crime" }] }]);
     }
 });
 
@@ -321,7 +450,7 @@ test("Genre and Tag scan paginated media metadata and return exact filters", asy
             }
             assert.equal(path, "Items");
             assert.equal(params.Recursive, true);
-            assert.equal(params.Fields, mode === "Genre" ? "Genres" : undefined);
+            assert.equal(params.Fields, key);
             if (params.StartIndex === 0) {
                 return page([
                     { Id: "1", [key]: ["Action", "Drama"] },
@@ -572,7 +701,7 @@ for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
                 throw Object.assign(new Error("not available"), { status: 404 });
             }
             assert.equal(path, "Items");
-            assert.equal(params.Fields, mode === "Genre" ? "Genres" : undefined);
+            assert.equal(params.Fields, key);
             assert.equal(params.ParentId, "library");
             return page([{ Id: "1", [key]: ["Science Fiction", "science documentary", "Comedy", "Science Fiction"] }], 1);
         };

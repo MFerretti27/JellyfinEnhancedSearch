@@ -24,9 +24,21 @@ public sealed class JellyfinEnhancedSearchStartupFilter : IStartupFilter
                 }
 
                 var originalAcceptEncoding = context.Request.Headers.AcceptEncoding;
+                var originalIfMatch = context.Request.Headers.IfMatch;
+                var originalIfNoneMatch = context.Request.Headers.IfNoneMatch;
+                var originalIfModifiedSince = context.Request.Headers.IfModifiedSince;
+                var originalIfUnmodifiedSince = context.Request.Headers.IfUnmodifiedSince;
+                var originalIfRange = context.Request.Headers.IfRange;
+                var originalRange = context.Request.Headers.Range;
                 var originalBody = context.Response.Body;
                 await using var buffer = new MemoryStream();
                 context.Request.Headers.AcceptEncoding = "identity";
+                context.Request.Headers.Remove("If-Match");
+                context.Request.Headers.Remove("If-None-Match");
+                context.Request.Headers.Remove("If-Modified-Since");
+                context.Request.Headers.Remove("If-Unmodified-Since");
+                context.Request.Headers.Remove("If-Range");
+                context.Request.Headers.Remove("Range");
                 context.Response.Body = buffer;
 
                 try
@@ -41,6 +53,10 @@ public sealed class JellyfinEnhancedSearchStartupFilter : IStartupFilter
                         await buffer.CopyToAsync(originalBody, context.RequestAborted);
                         return;
                     }
+
+                    context.Response.Headers.Remove("ETag");
+                    context.Response.Headers.Remove("Last-Modified");
+                    context.Response.Headers.CacheControl = "no-store";
 
                     using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
                     var html = await reader.ReadToEndAsync(context.RequestAborted);
@@ -68,6 +84,12 @@ public sealed class JellyfinEnhancedSearchStartupFilter : IStartupFilter
                 {
                     context.Response.Body = originalBody;
                     context.Request.Headers.AcceptEncoding = originalAcceptEncoding;
+                    context.Request.Headers.IfMatch = originalIfMatch;
+                    context.Request.Headers.IfNoneMatch = originalIfNoneMatch;
+                    context.Request.Headers.IfModifiedSince = originalIfModifiedSince;
+                    context.Request.Headers.IfUnmodifiedSince = originalIfUnmodifiedSince;
+                    context.Request.Headers.IfRange = originalIfRange;
+                    context.Request.Headers.Range = originalRange;
                 }
             });
 

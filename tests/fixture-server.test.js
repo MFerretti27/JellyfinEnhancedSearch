@@ -75,4 +75,14 @@ test("fixture serves relationship-filtered media", async t => {
             assert.deepEqual(found.map(item => item.Id).sort(), expected);
         }
     });
+
+    await t.test("collection search intersects library scope with collection membership", async () => {
+        for (const [library, expected] of [["library-1", ["alien"]], ["library-2", ["blade"]], ["missing", []]]) {
+            const filters = await resolveFilters(request, "Collection", "Space Collection", library);
+            const search = new MovieSearch(request, filters, library);
+            const found = [];
+            while (search.hasMore) found.push(...await search.next());
+            assert.deepEqual(found.map(item => item.Id), expected);
+        }
+    });
 });

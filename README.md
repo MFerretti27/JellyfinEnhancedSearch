@@ -9,9 +9,9 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Jellyfin-12.4-AA5CC3?logo=jellyfin&amp;logoColor=white&amp;labelColor=black" alt="Targets Jellyfin 12.4">
   <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&amp;logoColor=white&amp;labelColor=black" alt="Built for .NET 10">
-  <a href="https://github.com/MFerretti27/JellyDiscover/releases"><img src="https://img.shields.io/github/downloads/MFerretti27/JellyDiscover/total?label=downloads&amp;logo=github&amp;labelColor=black&amp;color=00B3A4" alt="Total GitHub release downloads"></a>
-  <a href="https://github.com/MFerretti27/JellyDiscover/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/MFerretti27/JellyDiscover/check.yml?branch=main&amp;label=checks&amp;logo=github&amp;labelColor=black" alt="Checks on main"></a>
-  <a href="https://github.com/MFerretti27/JellyDiscover/commits/main/"><img src="https://img.shields.io/github/last-commit/MFerretti27/JellyDiscover/main?label=updated&amp;labelColor=black&amp;color=00A4DC" alt="Last commit on main"></a>
+  <a href="https://github.com/MFerretti27/JellyfinEnhancedSearch/releases"><img src="https://img.shields.io/github/downloads/MFerretti27/JellyfinEnhancedSearch/total?label=downloads&amp;logo=github&amp;labelColor=black&amp;color=00B3A4" alt="Total GitHub release downloads"></a>
+  <a href="https://github.com/MFerretti27/JellyfinEnhancedSearch/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/MFerretti27/JellyfinEnhancedSearch/check.yml?branch=main&amp;label=checks&amp;logo=github&amp;labelColor=black" alt="Checks on main"></a>
+  <a href="https://github.com/MFerretti27/JellyfinEnhancedSearch/commits/main/"><img src="https://img.shields.io/github/last-commit/MFerretti27/JellyfinEnhancedSearch/main?label=updated&amp;labelColor=black&amp;color=00A4DC" alt="Last commit on main"></a>
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ Once a release has been published, install it through the Jellyfin dashboard:
    **Jellyfin Enhanced Search** with this URL:
 
    ```text
-   https://github.com/MFerretti27/JellyDiscover/releases/latest/download/manifest.json
+   https://github.com/MFerretti27/JellyfinEnhancedSearch/releases/latest/download/manifest.json
    ```
 
 2. Open **Catalog**, find **Jellyfin Enhanced Search**, and install it.
@@ -65,7 +65,7 @@ available yet, use the manual installation below.
 
 ### Manual installation
 
-1. Download the plugin archive from [Releases](https://github.com/MFerretti27/JellyDiscover/releases),
+1. Download the plugin archive from [Releases](https://github.com/MFerretti27/JellyfinEnhancedSearch/releases),
    or [build it from source](#building-from-source).
 2. Stop Jellyfin. Copy **only** `Jellyfin.Plugin.JellyfinEnhancedSearch.dll` into
    a plugin folder, for example:
@@ -179,7 +179,7 @@ If settings fail to load, native search remains available and you can retry.
 
 ### Where can I report a problem?
 
-Open an [issue](https://github.com/MFerretti27/JellyDiscover/issues) and include
+Open an [issue](https://github.com/MFerretti27/JellyfinEnhancedSearch/issues) and include
 your Jellyfin version, client, steps to reproduce, and any relevant errors.
 Do not post tokens or other private information.
 

@@ -55,18 +55,21 @@ export function createManifest({ repository, tag, archiveName, archiveBytes, pro
     const model = /<PackageReference\s+Include="Jellyfin.Model"\s+Version="(\d+\.\d+\.\d+)"/.exec(projectXml)?.[1];
     if (!controller || controller !== model) throw new Error('Jellyfin dependency versions must be pinned and match.');
     const base = `https://github.com/${repository}/releases`;
+    const historicalBases = repository.toLowerCase() === 'mferretti27/jellyfinenhancedsearch'
+        ? [base, 'https://github.com/MFerretti27/JellyDiscover/releases']
+        : [base];
     const previous = history.map(({ tag: oldTag, manifest }) => {
         const oldVersion = parseTag(oldTag).join('.');
         const plugin = Array.isArray(manifest) && manifest.find(entry => entry.guid === GUID);
         const entry = plugin?.versions?.find(item => item.version === `${oldVersion}.0`);
         if (compareTags(oldTag, tag) >= 0 || !entry ||
-            ![`JellyDiscover_${oldVersion}.zip`, `JellyfinEnhancedSearch_${oldVersion}.zip`]
-                .some(name => entry.sourceUrl === `${base}/download/${oldTag}/${name}`) ||
+            !historicalBases.some(oldBase => [`JellyDiscover_${oldVersion}.zip`, `JellyfinEnhancedSearch_${oldVersion}.zip`]
+                .some(name => entry.sourceUrl === `${oldBase}/download/${oldTag}/${name}`)) ||
             !/^[a-f0-9]{32}$/i.test(entry.checksum) || !entry.targetAbi ||
             !Number.isFinite(Date.parse(entry.timestamp))) {
             throw new Error(`Invalid published manifest history for ${oldTag}.`);
         }
-        return entry;
+        return { ...entry, sourceUrl: entry.sourceUrl.replace('https://github.com/MFerretti27/JellyDiscover/releases/', `${base}/`) };
     });
     if (new Set(history.map(entry => entry.tag)).size !== history.length) throw new Error('Duplicate release history.');
     const versions = [{
@@ -82,7 +85,7 @@ export function createManifest({ repository, tag, archiveName, archiveBytes, pro
         guid: GUID,
         name: 'Jellyfin Enhanced Search',
         overview: 'Enhanced media search by title, genre, tag, actor and director.',
-        description: 'Server-wide search settings and grouped media search for Jellyfin Web. The DLL embeds and automatically injects the web client.',
+        description: `Adds configurable search filters and grouped results to Jellyfin Web. The plugin automatically injects the web client. Report issues or recommend improvements on <a href="https://github.com/${repository}/issues">GitHub</a>. Other recommended plugins: <a href="https://github.com/MFerretti27/StudioHubs">StudioHubs</a>, <a href="https://github.com/MFerretti27/DailySpotlight">DailySpotlight</a>, and <a href="https://github.com/MFerretti27/HomeFusion">HomeFusion</a>.`,
         owner: repository.split('/')[0],
         category: 'General',
         versions

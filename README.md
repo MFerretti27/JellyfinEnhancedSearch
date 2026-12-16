@@ -197,3 +197,16 @@ npm run package:server
 The packaged archive is written to `artifacts/`. To build only the DLL, run
 `npm run build:server`; the DLL is produced at
 `server/JellyfinEnhancedSearch/bin/Release/net10.0/Jellyfin.Plugin.JellyfinEnhancedSearch.dll`.
+
+## Recommended plugins
+
+After using Jellyfin for more than seven years, here are some community plugins and projects I recommend for customizing your setup:
+
+- [StudioHubs](https://github.com/MFerretti27/StudioHubs)
+- [DailySpotlight](https://github.com/MFerretti27/DailySpotlight)
+- [HomeFusion](https://github.com/MFerretti27/HomeFusion)
+- [Jellyfin Enhanced](https://github.com/n00bcodr/Jellyfin-Enhanced/blob/main/README.md)
+- [Discord Notifier](https://github.com/cedev-1/jellyfin-plugin-DiscordNotifier)
+
+List of known other Great Plugins:
+[awesome-jellyfin](https://github.com/awesome-jellyfin/awesome-jellyfin)

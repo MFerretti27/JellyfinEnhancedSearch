@@ -1,6 +1,6 @@
 using MediaBrowser.Model.Plugins;
 
-namespace Jellyfin.Plugin.JellyDiscover.Configuration;
+namespace Jellyfin.Plugin.JellyfinEnhancedSearch.Configuration;
 
 public sealed class PluginConfiguration : BasePluginConfiguration
 {

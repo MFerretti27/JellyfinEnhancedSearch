@@ -135,7 +135,7 @@
     function createRequest(client, fetcher, signal) {
         if (!client || typeof client.getCurrentUserId !== "function" ||
             typeof client.accessToken !== "function" || typeof client.getUrl !== "function") {
-            throw new Error("JellyDiscover needs Jellyfin's signed-in web API client.");
+            throw new Error("Jellyfin Enhanced Search needs Jellyfin's signed-in web API client.");
         }
         const userId = client.getCurrentUserId();
         const token = client.accessToken();
@@ -414,7 +414,7 @@
         const modes = settings && settings.VisibleFilters;
         if (!Array.isArray(modes) || modes.some(mode => !MODES.includes(mode)) ||
             new Set(modes).size !== modes.length) {
-            throw new Error("JellyDiscover returned unsupported filter settings.");
+            throw new Error("Jellyfin Enhanced Search returned unsupported filter settings.");
         }
         return [...modes];
     }
@@ -426,7 +426,7 @@
         const defaultSelection = settings.DefaultSelection ?? "Title";
         if (typeof enabled !== "boolean" || typeof allowMultiple !== "boolean" || !["OR", "AND"].includes(matchMode) ||
             !MODES.includes(defaultSelection)) {
-            throw new Error("JellyDiscover returned unsupported selection behavior.");
+            throw new Error("Jellyfin Enhanced Search returned unsupported selection behavior.");
         }
         return { enabled, allowMultiple, matchMode, defaultSelection };
     }
@@ -437,7 +437,7 @@
 
     async function loadSettings(request) {
         try {
-            const settings = await request("JellyDiscover/Settings", {});
+            const settings = await request("JellyfinEnhancedSearch/Settings", {});
             const modes = validateSettings(settings);
             return { modes, ...selectionBehavior(settings), notice: "" };
         } catch (error) {
@@ -605,7 +605,7 @@
         return;
     }
 
-    if (window.JellyDiscover) return;
+    if (window.JellyfinEnhancedSearch || window.JellyDiscover) return;
 
     const style = document.createElement("style");
     style.textContent = `
@@ -667,7 +667,7 @@
         fields.append(controls);
 
         const results = element("section", "jd-results padded-left padded-right");
-        results.setAttribute("aria-label", "JellyDiscover media results");
+        results.setAttribute("aria-label", "Jellyfin Enhanced Search media results");
         const status = element("p", "jd-help");
         status.setAttribute("role", "status");
         status.setAttribute("aria-live", "polite");
@@ -975,8 +975,8 @@
                 updateStatus();
             } catch (error) {
                 if (id !== generation || error.name === "AbortError") return;
-                status.textContent = `JellyDiscover: ${error.message} Change the search or choose a filter to retry.`;
-                console.error("[JellyDiscover] Media search failed.", error);
+                status.textContent = `Jellyfin Enhanced Search: ${error.message} Change the search or choose a filter to retry.`;
+                console.error("[Jellyfin Enhanced Search] Media search failed.", error);
             } finally {
                 if (id === generation) results.setAttribute("aria-busy", "false");
             }
@@ -1001,8 +1001,8 @@
                 updateStatus();
             } catch (error) {
                 if (id !== generation || error.name === "AbortError") return;
-                status.textContent = `JellyDiscover: ${error.message} Change the search or choose a filter to retry.`;
-                console.error("[JellyDiscover] Media search failed.", error);
+                status.textContent = `Jellyfin Enhanced Search: ${error.message} Change the search or choose a filter to retry.`;
+                console.error("[Jellyfin Enhanced Search] Media search failed.", error);
             } finally {
                 if (id === generation) results.setAttribute("aria-busy", "false");
             }
@@ -1046,8 +1046,8 @@
             } catch (error) {
                 if (id !== generation || error.name === "AbortError") return;
                 results.setAttribute("aria-busy", "false");
-                status.textContent = `JellyDiscover: ${error.message} Change the search or choose a filter to retry.`;
-                console.error("[JellyDiscover] Search setup failed.", error);
+                status.textContent = `Jellyfin Enhanced Search: ${error.message} Change the search or choose a filter to retry.`;
+                console.error("[Jellyfin Enhanced Search] Search setup failed.", error);
             }
         }
 
@@ -1100,7 +1100,7 @@
                 }
                 settingsReady = true;
                 settingsNotice.textContent = settings.notice;
-                if (settings.notice) console.warn("[JellyDiscover]", settings.notice);
+                if (settings.notice) console.warn("[Jellyfin Enhanced Search]", settings.notice);
                 controls.hidden = !enabled || !visibleModes.length;
                 results.hidden = !enabled || !visibleModes.length;
                 if (!enabled || !visibleModes.length) status.textContent = "";
@@ -1108,9 +1108,9 @@
                 schedule(true);
             } catch (error) {
                 if (error.name === "AbortError") return;
-                settingsNotice.textContent = `JellyDiscover: ${error.message} Native search remains available.`;
+                settingsNotice.textContent = `Jellyfin Enhanced Search: ${error.message} Native search remains available.`;
                 retrySettings.hidden = false;
-                console.error("[JellyDiscover] Settings load failed.", error);
+                console.error("[Jellyfin Enhanced Search] Settings load failed.", error);
             }
         }
         retrySettings.addEventListener("click", initializeSettings);
@@ -1200,7 +1200,7 @@
     window.addEventListener("hashchange", queueRefresh);
     window.addEventListener("popstate", queueRefresh);
     document.addEventListener("viewshow", queueRefresh);
-    window.JellyDiscover = {
+    window.JellyfinEnhancedSearch = window.JellyDiscover = {
         version: "1.1.0",
         disable() {
             disabled = true;
@@ -1210,7 +1210,8 @@
             document.removeEventListener("viewshow", queueRefresh);
             if (active) active.destroy();
             style.remove();
-            delete window.JellyDiscover;
+            if (window.JellyDiscover === window.JellyfinEnhancedSearch) delete window.JellyDiscover;
+            delete window.JellyfinEnhancedSearch;
         }
     };
     queueRefresh();

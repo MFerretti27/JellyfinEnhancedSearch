@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-labelledby="title description">
-  <title id="title">JellyDiscover</title>
+  <title id="title">Jellyfin Enhanced Search</title>
   <desc id="description">A search bar with filter buttons and grouped movie and television results illustrates enhanced media discovery.</desc>
   <defs>
     <linearGradient id="background" x2="1" y2="1">
@@ -29,7 +29,7 @@
 
   <g font-family="Arial, Helvetica, sans-serif">
     <rect x="76" y="106" width="8" height="74" rx="4" fill="url(#accent)"/>
-    <text x="106" y="138" fill="#f7faff" font-size="47" font-weight="700">JellyDiscover</text>
+    <text x="106" y="138" fill="#f7faff" font-size="34" font-weight="700">Jellyfin Enhanced Search</text>
     <text x="108" y="177" fill="#aebdd5" font-size="23">Find more in your media library.</text>
 
     <rect x="77" y="225" width="446" height="64" rx="14" fill="#18243c" stroke="#52cfe9" stroke-width="2"/>

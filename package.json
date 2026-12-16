@@ -1,14 +1,14 @@
 {
-  "name": "jellydiscover",
+  "name": "jellyfinenhancedsearch",
   "version": "1.1.0",
   "private": true,
   "description": "Media search filters for the Jellyfin web interface",
   "scripts": {
-    "check": "node --check web/jellydiscover.js && node --check scripts/create-manifest.mjs",
+    "check": "node --check web/jellyfinenhancedsearch.js && node --check scripts/create-manifest.mjs",
     "test": "node --test tests/*.test.js",
-    "build:server": "dotnet build server/JellyDiscover/JellyDiscover.csproj --configuration Release",
-    "package:server": "dotnet build server/JellyDiscover/JellyDiscover.csproj --configuration Release --target PackagePlugin",
-    "test:server": "dotnet run --project server/JellyDiscover.Tests/JellyDiscover.Tests.csproj --configuration Release"
+    "build:server": "dotnet build server/JellyfinEnhancedSearch/JellyfinEnhancedSearch.csproj --configuration Release",
+    "package:server": "dotnet build server/JellyfinEnhancedSearch/JellyfinEnhancedSearch.csproj --configuration Release --target PackagePlugin",
+    "test:server": "dotnet run --project server/JellyfinEnhancedSearch.Tests/JellyfinEnhancedSearch.Tests.csproj --configuration Release"
   },
   "engines": {
     "node": ">=18"

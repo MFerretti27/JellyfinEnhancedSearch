@@ -1,10 +1,10 @@
-using Jellyfin.Plugin.JellyDiscover.Configuration;
+using Jellyfin.Plugin.JellyfinEnhancedSearch.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
 
-namespace Jellyfin.Plugin.JellyDiscover;
+namespace Jellyfin.Plugin.JellyfinEnhancedSearch;
 
 public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
@@ -16,10 +16,12 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public static Plugin? Instance { get; private set; }
 
-    public override string Name => "JellyDiscover";
+    public override string Name => "Jellyfin Enhanced Search";
     public override string Description => "Search your media library by title, genre, tag, actor or director.";
 
     public override Guid Id => new("8e50e629-69b9-4cd0-9917-6716e0d78ca5");
+
+    public override string ConfigurationFileName => "Jellyfin.Plugin.JellyDiscover.xml";
 
     public override void UpdateConfiguration(BasePluginConfiguration configuration)
     {
@@ -37,9 +39,9 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     [
         new PluginPageInfo
         {
-            Name = "JellyDiscover",
-            DisplayName = "JellyDiscover",
-            EmbeddedResourcePath = "Jellyfin.Plugin.JellyDiscover.Configuration.configPage.html",
+            Name = "JellyfinEnhancedSearch",
+            DisplayName = "Jellyfin Enhanced Search",
+            EmbeddedResourcePath = "Jellyfin.Plugin.JellyfinEnhancedSearch.Configuration.configPage.html",
             EnableInMainMenu = true,
             MenuSection = "plugins",
             MenuIcon = "search"

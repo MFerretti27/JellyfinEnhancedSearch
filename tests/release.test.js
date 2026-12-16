@@ -6,10 +6,10 @@ const { readFileSync } = require("node:fs");
 const { createHash } = require("node:crypto");
 
 const tooling = import("../scripts/create-manifest.mjs");
-const projectXml = readFileSync("server/JellyDiscover/JellyDiscover.csproj", "utf8");
+const projectXml = readFileSync("server/JellyfinEnhancedSearch/JellyfinEnhancedSearch.csproj", "utf8");
 const options = {
     repository: "MFerretti27/JellyDiscover", tag: "v1.1.0",
-    archiveName: "JellyDiscover_1.1.0.zip", archiveBytes: Buffer.from("test archive"),
+    archiveName: "JellyfinEnhancedSearch_1.1.0.zip", archiveBytes: Buffer.from("test archive"),
     projectXml, now: new Date("2026-12-08T00:00:00Z")
 };
 
@@ -31,12 +31,13 @@ test("manifest contains matching GUID, version, ABI, download URL and archive ch
     const { createManifest } = await tooling;
     const [plugin] = createManifest(options);
     assert.equal(plugin.guid, "8e50e629-69b9-4cd0-9917-6716e0d78ca5");
+    assert.equal(plugin.name, "Jellyfin Enhanced Search");
     assert.match(plugin.description, /automatically injects/);
     assert.deepEqual(plugin.versions[0], {
         version: "1.1.0.0",
-        changelog: "JellyDiscover 1.1.0. [Release notes and installation instructions](https://github.com/MFerretti27/JellyDiscover/releases/tag/v1.1.0).",
+        changelog: "Jellyfin Enhanced Search 1.1.0. [Release notes and installation instructions](https://github.com/MFerretti27/JellyDiscover/releases/tag/v1.1.0).",
         targetAbi: "12.4.0.0",
-        sourceUrl: "https://github.com/MFerretti27/JellyDiscover/releases/download/v1.1.0/JellyDiscover_1.1.0.zip",
+        sourceUrl: "https://github.com/MFerretti27/JellyDiscover/releases/download/v1.1.0/JellyfinEnhancedSearch_1.1.0.zip",
         checksum: createHash("md5").update(options.archiveBytes).digest("hex"),
         timestamp: options.now.toISOString()
     });
@@ -50,10 +51,15 @@ test("repository manifest preserves validated published version history", async 
     const { createManifest } = await tooling;
     const previous = createManifest(options);
     const history = [{ tag: options.tag, manifest: previous }];
-    const updated = { ...options, tag: "v1.2.0", archiveName: "JellyDiscover_1.2.0.zip", history };
+    const updated = { ...options, tag: "v1.2.0", archiveName: "JellyfinEnhancedSearch_1.2.0.zip", history };
     const [plugin] = createManifest(updated);
     assert.deepEqual(plugin.versions.map(item => item.version), ["1.2.0.0", "1.1.0.0"]);
     assert.deepEqual(plugin.versions[1], previous[0].versions[0]);
+    const legacy = structuredClone(previous);
+    legacy[0].versions[0].sourceUrl = `https://github.com/${options.repository}/releases/download/v1.1.0/JellyDiscover_1.1.0.zip`;
+    assert.deepEqual(createManifest({ ...updated, history: [{ tag: options.tag, manifest: legacy }] })[0].versions[1], legacy[0].versions[0]);
+    legacy[0].versions[0].sourceUrl = `https://github.com/${options.repository}/releases/download/v1.1.0/unexpected.zip`;
+    assert.throws(() => createManifest({ ...updated, history: [{ tag: options.tag, manifest: legacy }] }), /Invalid/);
     assert.throws(() => createManifest({ ...options, history }), /Invalid/);
     assert.throws(() => createManifest({ ...updated, history: [...history, ...history] }), /Duplicate/);
     assert.throws(() => createManifest({ ...updated, history: [{ tag: options.tag, manifest: [] }] }), /Invalid/);

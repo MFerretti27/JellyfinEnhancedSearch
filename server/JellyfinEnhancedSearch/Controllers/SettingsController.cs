@@ -1,10 +1,10 @@
 using System.Text.Json.Serialization;
-using Jellyfin.Plugin.JellyDiscover.Configuration;
+using Jellyfin.Plugin.JellyfinEnhancedSearch.Configuration;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Jellyfin.Plugin.JellyDiscover.Controllers;
+namespace Jellyfin.Plugin.JellyfinEnhancedSearch.Controllers;
 
 public sealed class SearchSettings
 {
@@ -22,6 +22,7 @@ public sealed class SearchSettings
 
 [ApiController]
 [Authorize]
+[Route("JellyfinEnhancedSearch/Settings")]
 [Route("JellyDiscover/Settings")]
 public sealed class SettingsController : ControllerBase
 {
@@ -31,7 +32,7 @@ public sealed class SettingsController : ControllerBase
         var plugin = Plugin.Instance;
         if (plugin is null)
         {
-            return StatusCode(503, "JellyDiscover is not available.");
+            return StatusCode(503, "Jellyfin Enhanced Search is not available.");
         }
 
         var configuration = plugin.Configuration;
@@ -45,6 +46,7 @@ public sealed class SettingsController : ControllerBase
         };
     }
 
+    [HttpGet("/JellyfinEnhancedSearch/AuthProbe")]
     [HttpGet("/JellyDiscover/AuthProbe")]
     public ActionResult<object> AuthProbe()
     {
@@ -57,12 +59,13 @@ public sealed class SettingsController : ControllerBase
     }
 
     [AllowAnonymous]
+    [HttpGet("/JellyfinEnhancedSearch/Client.js")]
     [HttpGet("/JellyDiscover/Client.js")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult GetClientScript()
     {
         var stream = typeof(Plugin).Assembly.GetManifestResourceStream(
-            "Jellyfin.Plugin.JellyDiscover.Web.jellydiscover.js");
+            "Jellyfin.Plugin.JellyfinEnhancedSearch.Web.jellyfinenhancedsearch.js");
         return stream is null ? NotFound() : File(stream, "application/javascript; charset=utf-8");
     }
 
@@ -78,7 +81,7 @@ public sealed class SettingsController : ControllerBase
         var plugin = Plugin.Instance;
         if (plugin is null)
         {
-            return StatusCode(503, "JellyDiscover is not available.");
+            return StatusCode(503, "Jellyfin Enhanced Search is not available.");
         }
 
         plugin.UpdateConfiguration(new PluginConfiguration

@@ -3,7 +3,7 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
-const { MODES, validateSettings, selectionBehavior } = require("../../web/jellydiscover.js");
+const { MODES, validateSettings, selectionBehavior } = require("../../web/jellyfinenhancedsearch.js");
 
 let settings = { Enabled: true, VisibleFilters: [...MODES], AllowMultipleSelection: false, MatchMode: "OR" };
 
@@ -44,7 +44,7 @@ const studios = [
 const server = http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
     if (url.pathname === "/settings") {
-        const file = path.join(__dirname, "../../server/JellyDiscover/Configuration/configPage.html");
+        const file = path.join(__dirname, "../../server/JellyfinEnhancedSearch/Configuration/configPage.html");
         const setup = `<script>
             window.ApiClient = {
                 getCurrentUserId: () => "fixture-user",
@@ -56,16 +56,16 @@ const server = http.createServer((request, response) => {
                 })
             };
             document.addEventListener("DOMContentLoaded", () =>
-                document.querySelector("#jellyDiscoverConfigurationPage").dispatchEvent(new Event("viewshow")));
+                document.querySelector("#jellyfinEnhancedSearchConfigurationPage").dispatchEvent(new Event("viewshow")));
         </script>`;
         response.setHeader("Content-Type", "text/html");
         response.end(fs.readFileSync(file, "utf8").replace("<head>", `<head>${setup}`));
         return;
     }
-    if (url.pathname === "/" || url.pathname === "/jellydiscover.js") {
+    if (url.pathname === "/" || url.pathname === "/jellyfinenhancedsearch.js") {
         const file = url.pathname === "/"
             ? path.join(__dirname, "search.html")
-            : path.join(__dirname, "../../web/jellydiscover.js");
+            : path.join(__dirname, "../../web/jellyfinenhancedsearch.js");
         response.setHeader("Content-Type", url.pathname === "/" ? "text/html" : "text/javascript");
         response.end(fs.readFileSync(file));
         return;
@@ -81,7 +81,7 @@ const server = http.createServer((request, response) => {
         return;
     }
     response.setHeader("Content-Type", "application/json");
-    if (url.pathname === "/jellyfin/JellyDiscover/Settings") {
+    if (url.pathname === "/jellyfin/JellyfinEnhancedSearch/Settings") {
         if (request.headers["x-emby-token"] !== "fixture-token") {
             response.writeHead(403);
             response.end(JSON.stringify({ error: "Fixture requires authentication" }));
@@ -175,5 +175,5 @@ const server = http.createServer((request, response) => {
 });
 
 server.listen(0, "127.0.0.1", () => {
-    console.log(`JellyDiscover fixture: http://127.0.0.1:${server.address().port}`);
+    console.log(`JellyfinEnhancedSearch fixture: http://127.0.0.1:${server.address().port}`);
 });

@@ -3,12 +3,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 
-namespace Jellyfin.Plugin.JellyDiscover.Hosting;
+namespace Jellyfin.Plugin.JellyfinEnhancedSearch.Hosting;
 
-public sealed class JellyDiscoverStartupFilter : IStartupFilter
+public sealed class JellyfinEnhancedSearchStartupFilter : IStartupFilter
 {
-    private const string InjectionMarker = "<!-- JELLYDISCOVER-INJECTED -->";
-    private const string ScriptPath = "JellyDiscover/Client.js";
+    private const string InjectionMarker = "<!-- JELLYFINENHANCEDSEARCH-INJECTED -->";
+    private const string ScriptPath = "JellyfinEnhancedSearch/Client.js";
 
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
@@ -50,7 +50,9 @@ public sealed class JellyDiscoverStartupFilter : IStartupFilter
                     var bodyEnd = html.IndexOf("</body>", StringComparison.OrdinalIgnoreCase);
                     var insertAt = headEnd >= 0 ? headEnd : bodyEnd;
 
-                    if (html.Contains(InjectionMarker, StringComparison.OrdinalIgnoreCase) || insertAt < 0)
+                    if (html.Contains(InjectionMarker, StringComparison.OrdinalIgnoreCase)
+                        || html.Contains("<!-- JELLYDISCOVER-INJECTED -->", StringComparison.OrdinalIgnoreCase)
+                        || insertAt < 0)
                     {
                         buffer.Position = 0;
                         await buffer.CopyToAsync(originalBody, context.RequestAborted);
@@ -85,10 +87,10 @@ public sealed class JellyDiscoverStartupFilter : IStartupFilter
     private static string GetScriptUrl(PathString path)
     {
         var value = path.Value ?? string.Empty;
-        if (value.EndsWith("/web", StringComparison.OrdinalIgnoreCase)) return "./JellyDiscover/Client.js";
+        if (value.EndsWith("/web", StringComparison.OrdinalIgnoreCase)) return "./JellyfinEnhancedSearch/Client.js";
         return value.EndsWith("/web/", StringComparison.OrdinalIgnoreCase)
             || value.EndsWith("/web/index.html", StringComparison.OrdinalIgnoreCase)
-                ? "../JellyDiscover/Client.js"
-                : "JellyDiscover/Client.js";
+                ? "../JellyfinEnhancedSearch/Client.js"
+                : "JellyfinEnhancedSearch/Client.js";
     }
 }

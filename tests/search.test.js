@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellydiscover.js");
+const { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellyfinenhancedsearch.js");
 
 const movie = id => ({ Id: String(id), Name: `Movie ${id}`, Type: "Movie" });
 const page = (items, total = items.length) => ({ Items: items, TotalRecordCount: total });
@@ -152,7 +152,7 @@ test("server settings preserve order, support hidden/all-hidden filters and reje
 
 test("settings use authenticated endpoint; only a missing companion plugin uses explicit default notice", async () => {
     assert.deepEqual(await loadSettings(async (path, params) => {
-        assert.equal(path, "JellyDiscover/Settings");
+        assert.equal(path, "JellyfinEnhancedSearch/Settings");
         assert.deepEqual(params, {});
         return { VisibleFilters: ["Actor", "Genre"] };
     }), { modes: ["Actor", "Genre"], enabled: true, allowMultiple: false, matchMode: "OR", defaultSelection: "Title", notice: "" });
@@ -319,7 +319,7 @@ test("default selection supports all filters and falls back only when hidden", (
 });
 
 test("Songs are represented as list rows with artist album and duration", () => {
-    const source = require("node:fs").readFileSync("web/jellydiscover.js", "utf8");
+    const source = require("node:fs").readFileSync("web/jellyfinenhancedsearch.js", "utf8");
     assert.match(source, /jd-song-list/);
     assert.match(source, /jd-song-duration/);
     assert.match(source, /RunTimeTicks/);
@@ -330,7 +330,7 @@ test("Songs are represented as list rows with artist album and duration", () => 
 });
 
 test("media cards include Jellyfin-native play, watched and favorite controls", () => {
-    const source = require("node:fs").readFileSync("web/jellydiscover.js", "utf8");
+    const source = require("node:fs").readFileSync("web/jellyfinenhancedsearch.js", "utf8");
     assert.match(source, /playButton\.dataset\.action = "resume"/);
     assert.match(source, /setAttribute\("is", "emby-playstatebutton"\)/);
     assert.match(source, /setAttribute\("is", "emby-ratingbutton"\)/);
@@ -340,7 +340,7 @@ test("media cards include Jellyfin-native play, watched and favorite controls", 
 });
 
 test("media sections use Jellyfin's action container for the native item menu", () => {
-    const source = require("node:fs").readFileSync("web/jellydiscover.js", "utf8");
+    const source = require("node:fs").readFileSync("web/jellyfinenhancedsearch.js", "utf8");
     assert.match(source, /<div is="emby-itemscontainer" data-multiselect="false"/);
     assert.match(source, /moreButton\.dataset\.action = "menu"/);
     assert.match(source, /card\.dataset\.isfolder = String\(movie\.IsFolder === true\)/);

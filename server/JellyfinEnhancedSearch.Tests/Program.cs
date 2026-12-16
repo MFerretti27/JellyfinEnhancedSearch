@@ -5,10 +5,10 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Xml.Serialization;
-using Jellyfin.Plugin.JellyDiscover;
-using Jellyfin.Plugin.JellyDiscover.Configuration;
-using Jellyfin.Plugin.JellyDiscover.Controllers;
-using Jellyfin.Plugin.JellyDiscover.Hosting;
+using Jellyfin.Plugin.JellyfinEnhancedSearch;
+using Jellyfin.Plugin.JellyfinEnhancedSearch.Configuration;
+using Jellyfin.Plugin.JellyfinEnhancedSearch.Controllers;
+using Jellyfin.Plugin.JellyfinEnhancedSearch.Hosting;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Model.Serialization;
@@ -19,7 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-var directory = Path.Combine(Path.GetTempPath(), $"jellydiscover-tests-{Guid.NewGuid():N}");
+var directory = Path.Combine(Path.GetTempPath(), $"jellyfinenhancedsearch-tests-{Guid.NewGuid():N}");
 Directory.CreateDirectory(directory);
 var paths = DispatchProxy.Create<IApplicationPaths, PathsProxy>();
 ((PathsProxy)(object)paths).Directory = directory;
@@ -48,8 +48,12 @@ try
 {
     var settingsPage = plugin.GetPages().Single();
     Check(settingsPage.EnableInMainMenu && settingsPage.MenuSection == "plugins"
-        && settingsPage.DisplayName == "JellyDiscover" && settingsPage.MenuIcon == "search",
+        && settingsPage.DisplayName == "Jellyfin Enhanced Search" && settingsPage.MenuIcon == "search",
         "Settings link is registered in the dashboard Plugins menu");
+    Check(plugin.Name == "Jellyfin Enhanced Search" && plugin.Id == new Guid("8e50e629-69b9-4cd0-9917-6716e0d78ca5"),
+        "Renamed plugin retains its identity");
+    Check(plugin.ConfigurationFileName == "Jellyfin.Plugin.JellyDiscover.xml",
+        "Renamed plugin retains its legacy configuration filename");
     Check(typeof(Plugin).Assembly.GetManifestResourceNames().Contains(settingsPage.EmbeddedResourcePath),
         "Dashboard settings link references an embedded page");
     Check(plugin.Configuration.VisibleFilters.SequenceEqual(["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"]), "Default filters");
@@ -63,34 +67,54 @@ try
     Check(!PluginConfiguration.IsValid(["Title", "Title"]), "Duplicate filters rejected");
     Check(!PluginConfiguration.IsValid(["Unknown"]), "Unknown filters rejected");
     Check(!PluginConfiguration.IsValid(null), "Null filters rejected");
+    File.WriteAllText(Path.Combine(directory, "Jellyfin.Plugin.JellyDiscover.xml"),
+        "<PluginConfiguration><Enabled>false</Enabled><VisibleFilters><string>Actor</string><string>Title</string></VisibleFilters><AllowMultipleSelection>true</AllowMultipleSelection><MatchMode>AND</MatchMode><DefaultSelection>Actor</DefaultSelection></PluginConfiguration>");
+    var upgraded = new Plugin(paths, serializer);
+    Check(!upgraded.Configuration.Enabled && upgraded.Configuration.VisibleFilters.SequenceEqual(["Actor", "Title"])
+        && upgraded.Configuration.AllowMultipleSelection && upgraded.Configuration.MatchMode == "AND"
+        && upgraded.Configuration.DefaultSelection == "Actor", "Existing JellyDiscover settings load after the rename");
+    upgraded.UpdateConfiguration(new PluginConfiguration());
     await app.StartAsync();
-    Check(typeof(Plugin).Assembly.GetManifestResourceNames().Contains("Jellyfin.Plugin.JellyDiscover.Web.jellydiscover.js"),
+    Check(typeof(Plugin).Assembly.GetManifestResourceNames().Contains("Jellyfin.Plugin.JellyfinEnhancedSearch.Web.jellyfinenhancedsearch.js"),
         "Web client script is embedded in the plugin assembly");
     Check(new PluginServiceRegistrator() is not null,
         "Startup service registrator is available");
     using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-    using var clientScript = await client.GetAsync("/JellyDiscover/Client.js");
+    using var clientScript = await client.GetAsync("/JellyfinEnhancedSearch/Client.js");
     Check(clientScript.StatusCode == HttpStatusCode.OK && clientScript.Content.Headers.ContentType?.MediaType == "application/javascript",
         "Public embedded client script endpoint is available");
-    using var anonymous = await client.GetAsync("/JellyDiscover/Settings");
+    using var legacyScript = await client.GetAsync("/JellyDiscover/Client.js");
+    Check(legacyScript.StatusCode == HttpStatusCode.OK
+        && await legacyScript.Content.ReadAsStringAsync() == await clientScript.Content.ReadAsStringAsync(),
+        "Legacy client endpoint serves the same script");
+    using var anonymous = await client.GetAsync("/JellyfinEnhancedSearch/Settings");
     Check(anonymous.StatusCode == HttpStatusCode.Unauthorized, "Anonymous reads must require authentication");
+    using var legacyAnonymous = await client.GetAsync("/JellyDiscover/Settings");
+    Check(legacyAnonymous.StatusCode == HttpStatusCode.Unauthorized, "Legacy settings also require authentication");
     client.DefaultRequestHeaders.Add("X-Fixture-Role", "Reader");
-    var read = await client.GetFromJsonAsync<SearchSettings>("/JellyDiscover/Settings");
+    var read = await client.GetFromJsonAsync<SearchSettings>("/JellyfinEnhancedSearch/Settings");
     Check(read?.VisibleFilters?.Length == 10, "Ordinary users can read search settings");
-    using var denied = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings { VisibleFilters = ["Actor"] });
+    var legacyRead = await client.GetFromJsonAsync<SearchSettings>("/JellyDiscover/Settings");
+    Check(legacyRead?.VisibleFilters?.SequenceEqual(read!.VisibleFilters!) == true, "Legacy settings endpoint remains available");
+    using var legacyProbe = await client.GetAsync("/JellyDiscover/AuthProbe");
+    Check(legacyProbe.StatusCode == HttpStatusCode.OK, "Legacy authentication probe remains available");
+    using var legacySave = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings { VisibleFilters = ["Title"] });
+    Check(legacySave.StatusCode == HttpStatusCode.NoContent
+        && Plugin.Instance!.Configuration.VisibleFilters.SequenceEqual(["Title"]), "Legacy settings updates reach the same configuration");
+    using var denied = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = ["Actor"] });
     Check(denied.StatusCode == HttpStatusCode.NoContent, "Signed-in fixture users can save through the authenticated dashboard API");
     foreach (var invalid in new string[]?[] { null, ["Title", "Title"], ["Unknown"] })
     {
-        using var response = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings { VisibleFilters = invalid });
+        using var response = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = invalid });
         Check(response.StatusCode == HttpStatusCode.BadRequest, "Invalid admin update must return 400");
     }
-    using var invalidMode = await client.PutAsJsonAsync("/JellyDiscover/Settings",
+    using var invalidMode = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings",
         new SearchSettings { VisibleFilters = ["Title"], MatchMode = "XOR" });
     Check(invalidMode.StatusCode == HttpStatusCode.BadRequest, "Invalid matching behavior rejected");
-    using var invalidDefault = await client.PutAsJsonAsync("/JellyDiscover/Settings",
+    using var invalidDefault = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings",
         new SearchSettings { VisibleFilters = ["Title"], DefaultSelection = "Unknown" });
     Check(invalidDefault.StatusCode == HttpStatusCode.BadRequest, "Invalid default selection rejected");
-    using var saved = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings
+    using var saved = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings
     {
         VisibleFilters = ["Director", "Tag", "Title"], AllowMultipleSelection = false, MatchMode = "AND", DefaultSelection = "Tag"
     });
@@ -100,28 +124,28 @@ try
     Check(restarted.Configuration.VisibleFilters.SequenceEqual(["Director", "Tag", "Title"]), "Order and visibility survive plugin restart");
     Check(!restarted.Configuration.AllowMultipleSelection && restarted.Configuration.MatchMode == "AND", "Selection behavior survives restart");
     Check(restarted.Configuration.DefaultSelection == "Tag", "Default selection survives restart");
-    read = await client.GetFromJsonAsync<SearchSettings>("/JellyDiscover/Settings");
+    read = await client.GetFromJsonAsync<SearchSettings>("/JellyfinEnhancedSearch/Settings");
     Check(read?.VisibleFilters?.SequenceEqual(["Director", "Tag", "Title"]) == true, "Endpoint exposes saved order");
     Check(read?.AllowMultipleSelection == false && read.MatchMode == "AND", "Endpoint exposes selection behavior");
     Check(read?.DefaultSelection == "Tag", "Endpoint exposes default selection");
-    using var disabled = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings
+    using var disabled = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings
     {
         Enabled = false, VisibleFilters = ["Director", "Tag", "Title"],
         AllowMultipleSelection = false, MatchMode = "AND", DefaultSelection = "Tag"
     });
     Check(disabled.StatusCode == HttpStatusCode.NoContent && !new Plugin(paths, serializer).Configuration.Enabled,
         "Disabled state survives restart");
-    read = await client.GetFromJsonAsync<SearchSettings>("/JellyDiscover/Settings");
+    read = await client.GetFromJsonAsync<SearchSettings>("/JellyfinEnhancedSearch/Settings");
     Check(read?.Enabled == false && read.MatchMode == "AND" && read.DefaultSelection == "Tag",
         "Disabled settings retain search preferences");
-    using var multiple = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings
+    using var multiple = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings
     {
         VisibleFilters = ["Title", "Actor"], AllowMultipleSelection = true
     });
     Check(multiple.StatusCode == HttpStatusCode.NoContent && new Plugin(paths, serializer).Configuration.AllowMultipleSelection,
         "Explicitly enabled multiple selection survives restart");
     Check(new Plugin(paths, serializer).Configuration.Enabled, "Plugin can be re-enabled");
-    using var allHidden = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings { VisibleFilters = [] });
+    using var allHidden = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = [] });
     Check(allHidden.StatusCode == HttpStatusCode.NoContent, "Administrator can hide every button");
     Check(new Plugin(paths, serializer).Configuration.VisibleFilters.Length == 0, "All-hidden settings survive restart");
     try

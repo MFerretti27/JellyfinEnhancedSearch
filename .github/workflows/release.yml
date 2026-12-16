@@ -1,4 +1,4 @@
-name: Publish JellyDiscover
+name: Publish Jellyfin Enhanced Search
 
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: jellydiscover-release
+  group: jellyfinenhancedsearch-release
   cancel-in-progress: false
 
 jobs:
@@ -55,17 +55,17 @@ jobs:
       - name: Validate server
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: dotnet run --project server/JellyDiscover.Tests/JellyDiscover.Tests.csproj --configuration Release -p:Version="$RELEASE_VERSION"
+        run: dotnet run --project server/JellyfinEnhancedSearch.Tests/JellyfinEnhancedSearch.Tests.csproj --configuration Release -p:Version="$RELEASE_VERSION"
       - name: Package plugin
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: dotnet build server/JellyDiscover/JellyDiscover.csproj --configuration Release --target PackagePlugin -p:Version="$RELEASE_VERSION"
+        run: dotnet build server/JellyfinEnhancedSearch/JellyfinEnhancedSearch.csproj --configuration Release --target PackagePlugin -p:Version="$RELEASE_VERSION"
       - name: Generate repository manifest
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: node scripts/create-manifest.mjs "$GITHUB_REPOSITORY" "$RELEASE_TAG" "artifacts/JellyDiscover_${RELEASE_VERSION}.zip" artifacts/manifest.json --published-history
+        run: node scripts/create-manifest.mjs "$GITHUB_REPOSITORY" "$RELEASE_TAG" "artifacts/JellyfinEnhancedSearch_${RELEASE_VERSION}.zip" artifacts/manifest.json --published-history
       - name: Push manual release tag
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -83,7 +83,7 @@ jobs:
           set -euo pipefail
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "JellyDiscover $RELEASE_VERSION" --generate-notes
+              --title "Jellyfin Enhanced Search $RELEASE_VERSION" --generate-notes
           fi
           IS_DRAFT=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
           if [ "$IS_DRAFT" != "true" ]; then
@@ -91,8 +91,8 @@ jobs:
             exit 1
           fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            "artifacts/JellyDiscover_${RELEASE_VERSION}.zip" artifacts/manifest.json web/jellydiscover.js
+            "artifacts/JellyfinEnhancedSearch_${RELEASE_VERSION}.zip" artifacts/manifest.json web/jellyfinenhancedsearch.js
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' > artifacts/release-notes.md
-          printf '\n## Installation\n\nAdd https://github.com/%s/releases/latest/download/manifest.json under Dashboard > Plugins > Repositories. Install JellyDiscover and restart Jellyfin. Open Dashboard > Plugins > JellyDiscover for settings.\n\nAlso install JavaScript Injector and paste the attached jellydiscover.js into an enabled script (Load as module off). The DLL alone does not inject the search extension.\n\nTargets Jellyfin 12.4 / .NET 10. Native apps are not modified. See https://github.com/%s for full instructions.\n' \
+          printf '\n## Installation\n\nAdd https://github.com/%s/releases/latest/download/manifest.json under Dashboard > Plugins > Repositories. Install Jellyfin Enhanced Search and restart Jellyfin. Open Dashboard > Plugins > Jellyfin Enhanced Search for settings. The DLL automatically injects the web client; JavaScript Injector is not required.\n\nWhen upgrading a manual JellyDiscover installation, remove the old plugin DLL before installing the new one; existing settings are preserved. Remove any old injected script to avoid running two copies.\n\nTargets Jellyfin 12.4 / .NET 10. Native apps are not modified. See https://github.com/%s for full instructions.\n' \
             "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" >> artifacts/release-notes.md
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file artifacts/release-notes.md --draft=false --latest

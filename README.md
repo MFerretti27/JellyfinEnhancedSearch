@@ -1,154 +1,199 @@
-# JellyDiscover
+<p align="center">
+  <img src="assets/jellyfinenhancedsearch.svg" alt="Jellyfin Enhanced Search: search filters and grouped media results" width="100%">
+</p>
 
-A Jellyfin **web-client plugin** that adds configurable **Title**, **Genre**,
-**Tag**, **Actor**, **Director**, **Studio**, **Collection**, **Artist**,
-**Album**, and **Language** buttons centered directly below the existing search
-text box. By default, select one button to search a single field. Administrators
-can enable multiple selection and search **any selected field (OR)** or
-**all selected fields (AND)**. Each field uses the same search text. The configured
-default (initially **Title**) is selected when visible; otherwise, the first
-visible filter is selected.
+<h1 align="center">Jellyfin Enhanced Search</h1>
 
-The JellyDiscover server plugin for Jellyfin 12.4 automatically embeds and injects
-its web client into classic Jellyfin Web. It also provides a dashboard settings
-page to configure filter visibility, order, matching behavior, and the default
-selection for everyone. Native mobile/TV applications that do not load the server's
-web interface are not modified.
+<p align="center">Find more of your library with search filters made for Jellyfin Web.</p>
 
-## Install
+<p align="center">
+  <img src="https://img.shields.io/badge/Jellyfin-12.4-AA5CC3?logo=jellyfin&amp;logoColor=white&amp;labelColor=black" alt="Targets Jellyfin 12.4">
+  <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&amp;logoColor=white&amp;labelColor=black" alt="Built for .NET 10">
+  <a href="https://github.com/MFerretti27/JellyDiscover/releases"><img src="https://img.shields.io/github/downloads/MFerretti27/JellyDiscover/total?label=downloads&amp;logo=github&amp;labelColor=black&amp;color=00B3A4" alt="Total GitHub release downloads"></a>
+  <a href="https://github.com/MFerretti27/JellyDiscover/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/MFerretti27/JellyDiscover/check.yml?branch=main&amp;label=checks&amp;logo=github&amp;labelColor=black" alt="Checks on main"></a>
+  <a href="https://github.com/MFerretti27/JellyDiscover/commits/main/"><img src="https://img.shields.io/github/last-commit/MFerretti27/JellyDiscover/main?label=updated&amp;labelColor=black&amp;color=00A4DC" alt="Last commit on main"></a>
+</p>
 
-1. Build or download the JellyDiscover plugin DLL.
-2. Copy **only** `server/JellyDiscover/bin/Release/net10.0/Jellyfin.Plugin.JellyDiscover.dll`
-   into a `JellyDiscover_1.1.0.0` folder under your Jellyfin plugins directory.
-   For the official Docker image this is normally `/config/plugins/JellyDiscover_1.1.0.0/`
-   inside the persistent configuration volume.
-3. Restart Jellyfin.
-4. Open Jellyfin Web. JellyDiscover is automatically injected into the classic
-   search page; JavaScript Injector is no longer required.
-5. Sign in as an administrator and open **Dashboard > Plugins > JellyDiscover**.
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#using-search">Using search</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#common-questions">Common questions</a> ·
+  <a href="#building-from-source">Building from source</a>
+</p>
 
-## Server-wide admin settings (Jellyfin 12.4)
+## What does it do?
 
-After a GitHub release is published, you can install the DLL from the Jellyfin
-catalog instead of building it: add
-`https://github.com/MFerretti27/JellyDiscover/releases/latest/download/manifest.json`
-under **Dashboard > Plugins > Repositories**, then install **JellyDiscover** and
-restart Jellyfin. The URL becomes available only after the first release.
-The DLL contains and serves the JellyDiscover web client automatically. No JavaScript Injector script is required.
+Jellyfin Enhanced Search adds filter buttons below the search box in classic
+Jellyfin Web. Search by **Title, Genre, Tag, Actor, Director, Studio,
+Collection, Artist, Album,** or **Language**, using metadata already in your
+library.
 
-1. Build the companion plugin with .NET SDK 10:
+- **Search your way:** choose a single filter, or let your server administrator
+  enable multiple filters with **OR** or **AND** matching.
+- **Browse organized results:** see matches grouped by media type, with
+  additional groups for matching people, genres, tags, studios, and albums.
+- **Keep the controls you need:** administrators can choose the visible filters,
+  their order, and the default selection for everyone.
+- **Install on the server:** the plugin serves its own web script. JavaScript
+  Injector is not required.
 
-   ```sh
-   npm run build:server
+> [!IMPORTANT]
+> This build targets **Jellyfin 12.4 / .NET 10**, not Jellyfin 10.11. It
+> modifies the classic Jellyfin Web interface, not native apps that do not load
+> that interface. A live Jellyfin 12.4 server has not yet been tested.
+
+## Installation
+
+### Plugin catalog
+
+Once a release has been published, install it through the Jellyfin dashboard:
+
+1. Open **Dashboard > Plugins > Repositories** and add a repository named
+   **Jellyfin Enhanced Search** with this URL:
+
+   ```text
+   https://github.com/MFerretti27/JellyDiscover/releases/latest/download/manifest.json
    ```
 
-2. Copy **only** `server/JellyDiscover/bin/Release/net10.0/Jellyfin.Plugin.JellyDiscover.dll`
-   into a `JellyDiscover_1.1.0.0` folder under your server's plugins directory.
-   For the official Docker image this is normally `/config/plugins/JellyDiscover_1.1.0.0/`
-   inside the persistent configuration volume. Other installations use the plugins
-   directory reported by Jellyfin. Do not copy Jellyfin's dependency DLLs.
-3. Restart Jellyfin, then sign in as an administrator and open
-   **Dashboard > Plugins > JellyDiscover**.
-   A **JellyDiscover** shortcut also appears directly in the dashboard's
-   **Plugins** sidebar section, opening the same settings page.
-4. Check/uncheck **Title**, **Genre**, **Tag**, **Actor**, and **Director**.
-   Drag each filter's **Drag** handle into position and click **Save**.
-   Mouse and touch are supported; keyboard users can focus a handle and press
-   **Up / Down** to reorder. The highlighted edge shows where the row will land.
-   In **Selection behavior**, enable/disable **Allow multiple filter selections**
-   and choose **OR** (any field) or **AND** (every field). Then click **Save**.
-   The matching dropdown is hidden in single-selection mode; its saved choice
-   is retained for when multiple selection is enabled again.
-   Multiple selection is off by default; existing saved settings are preserved.
-   **Default selection** chooses which filter is selected when Search opens.
-   It starts as **Title** and can be changed to any filter. If that filter is hidden,
-   the first visible filter is selected instead; hiding every filter still displays
-   no JellyDiscover controls.
-5. Users see the updated buttons after reopening Search or refreshing Jellyfin.
-   If updating an existing injector installation, replace its script with the
-   latest [web/jellydiscover.js](web/jellydiscover.js) first.
+2. Open **Catalog**, find **Jellyfin Enhanced Search**, and install it.
+3. Restart Jellyfin, then refresh Jellyfin Web and open Search.
+4. To change the defaults, open **Dashboard > Plugins > Jellyfin Enhanced Search**.
 
-Settings are saved in Jellyfin's plugin configuration XML on the server, not
-browser storage. Ordinary signed-in users can read the visible filter list;
-only Jellyfin administrators can save it. Hidden filters cannot be selected
-through JellyDiscover's UI. This is a presentation setting, not a restriction
-on Jellyfin's existing API or native search.
+The manifest URL is available only after a release is published. If it is not
+available yet, use the manual installation below.
 
-The **Enable JellyDiscover** setting is on by default. Turning it off and saving
-restores native search after refreshing Jellyfin; the plugin settings remain
-available so it can be enabled again. Refresh after enabling it again, too.
+### Manual installation
 
-All filters are visible in the original order by default. Hiding every filter
-restores the native search results with no JellyDiscover controls or disabled
-message shown. The saved order also controls which selected
-field's results are retrieved first. Disabled filters appear at the end of the
-admin list when it reloads; only the relative order of visible buttons is saved.
+1. Download the plugin archive from [Releases](https://github.com/MFerretti27/JellyDiscover/releases),
+   or [build it from source](#building-from-source).
+2. Stop Jellyfin. Copy **only** `Jellyfin.Plugin.JellyfinEnhancedSearch.dll` into
+   a plugin folder, for example:
 
-Without the companion plugin, native Jellyfin search remains unchanged; an older
-buttons and explicitly displays a missing-settings-plugin notice. Other settings
-errors leave native search available and show **Retry loading settings** rather
-than silently ignoring server configuration.
+   ```text
+   /config/plugins/JellyfinEnhancedSearch_1.1.0.0/
+   ```
 
-The DLL targets **Jellyfin 12.4 / .NET 10**; it is not a 10.11 plugin build.
-The plugin injects the embedded web client without editing Jellyfin's web files. No JavaScript Injector is required.
+   This is the usual location inside the official Docker container; other
+   installations use their configured plugins directory. Do not copy Jellyfin
+   dependency DLLs.
+3. Start Jellyfin, refresh Jellyfin Web, and open Search.
 
-The extension targets the classic Jellyfin Web search page (`searchPage`,
-`searchTextInput`, `searchFields`) and its signed-in `ApiClient`. It is implemented
-against the public Jellyfin API contracts and current upstream web structure.
-**A live Jellyfin 12.4 installation has not been tested**; if that build changes
-these integration points, adaptation will be needed. A missing API client or
-unsupported API response produces an error in the results area. If the search
-page markup is different, the extension leaves that page untouched.
+## Using search
 
-## Search behavior
+1. Open **Search** in Jellyfin Web.
+2. Enter a search term and choose a filter, such as **Title**, **Genre**, or
+   **Actor**. By default, one filter is selected at a time.
+3. Browse the results by media type. Each section initially displays up to
+   **100 items**; select **Load more** in that section to show 100 more.
 
-| Button | How it finds media |
+The display limit does not limit the data fetched from the server: searches
+currently retrieve all matches to preserve grouping and ordering.
+
+### Combining filters
+
+If an administrator enables multiple selection, choose more than one filter.
+The same search text is used for every selected filter. For example, select
+**Title** and **Actor** and search for `Alien`:
+
+| Mode | Results |
 | --- | --- |
-| Title | Jellyfin's `SearchTerm` matching (including original titles according to server behavior). |
-| Genre | Case-insensitive substring matching of library genre names, then media in any matching genre. |
-| Tag | Case-insensitive substring matching of library tags, then media with any matching tag. |
-| Actor | Partial person-name matching, then media crediting those people as Actor or GuestStar. |
-| Director | Partial person-name matching, then media crediting those people as Director. |
-| Studio | Partial matching of studio names, then media belonging to matching studios. |
-| Collection | Partial matching of BoxSet collection names, then media in matching collections. |
-| Artist | Partial matching of music artist names, then media credited to matching artists. |
-| Album | Partial matching of music album names, then albums or tracks from matching albums. |
-| Language | Partial matching of audio/subtitle language metadata, then media with matching language sources. |
+| **OR** | Media with `Alien` in the title or in an actor's name, including matches in both. |
+| **AND** | Media with `Alien` in both the title and an actor's name. |
 
-- Type a search term and select a button, or press Enter. Typing is debounced.
-- With multiple selection enabled, buttons toggle independently. In **OR** mode,
-  **Title + Actor** finds media whose title **or** actor matches the text; in
-  **AND** mode, both title **and** actor must match. Each item appears only once.
-  Click a selected button again to deselect it. With no filters selected, no
-  results or status text are displayed and no search requests are made.
-- In single-selection mode, clicking another button replaces the selected field.
-  Clicking the active button keeps it selected. OR/AND has no effect with one field.
-- Matches depend on the metadata already stored in Jellyfin; the extension does
-  not download or invent missing genres, tags, or credits.
-- Searches use the current user's session and permissions. Searching within a
-  library preserves the search page's `parentId` scope.
-- All media types are searched, including movies, series, seasons, episodes, songs,
-  albums, artists, videos, books, audiobooks, photos, and media collections.
-  Generic library/navigation folders and metadata-only entities are excluded.
-  Click a poster/title to open the normal Jellyfin details page.
-- Results are grouped into labeled sections by media type: Movies, TV Shows,
-  Books, Albums, Episodes, and separate sections for other types. Empty sections
-  are hidden. A search loads every matching page and appends items to their existing sections; changing the search clears all previous sections.
-- Actor/Director results also verify each item's actual credits, because some
-  server versions do not apply role restrictions to person-ID queries.
-  Queries are paginated and large metadata/person selections are split into
-  URL-sized groups. Results are deduplicated; each group is sorted by title.
-  Selected fields are searched in the configured button order, not globally
-  sorted across fields.
-- AND mode intersects complete, paginated media matches for each selected field,
-  including actor/director role verification. Within a field, matching metadata
-  values still use OR. Results follow the first selected field's configured order.
-  Broad AND queries can take longer because the other fields' matching media IDs
-  must be collected before displaying the intersection. No match limit is imposed.
-- Empty queries do not fetch the library. Changing the query/filter cancels old
-  requests so late results cannot overwrite a newer search.
-- The plugin hides the native results while mounted, restoring them when
-  disabled. Jellyfin's own React search may still make its normal background
-  requests; the extension does not patch global networking or React internals.
-- Labels are currently English. Buttons wrap on narrow screens, support keyboard
-  activation, and expose their selected state and search status to screen readers.
+Click a selected filter again to deselect it. With none selected, no search is
+performed. Multiple selection is off by default; enabling it reveals the
+OR/AND setting.
+
+<details>
+<summary>What does each filter search?</summary>
+
+| Filter | Matches |
+| --- | --- |
+| Title | Jellyfin title search, including original titles according to server behavior. |
+| Genre | Partial genre names. |
+| Tag | Partial tag names. |
+| Actor | Partial person names credited as Actor or GuestStar. |
+| Director | Partial person names credited as Director. |
+| Studio | Partial studio names. |
+| Collection | Partial collection names. |
+| Artist | Partial music artist names. |
+| Album | Partial music album names and tracks from matching albums. |
+| Language | Partial audio or subtitle language metadata. |
+
+Matches depend on your library's metadata; the plugin does not add missing
+metadata. Search results respect the signed-in user's Jellyfin permissions and,
+when searching within a library, the selected library scope.
+
+</details>
+
+## Settings
+
+Open **Dashboard > Plugins > Jellyfin Enhanced Search** as an administrator.
+Settings apply server-wide.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| Enable Jellyfin Enhanced Search | On | Turns the extension on or off. |
+| Search buttons | All visible | Show or hide filters and drag their handles to reorder them. |
+| Default selection | Title | Selects the initial filter; if hidden, the first visible filter is used. |
+| Allow multiple filter selections | Off | Allows more than one filter to be selected. |
+| Combine selected filters | OR | When multiple selection is enabled, match any selected field with OR or every field with AND. |
+
+Click **Save**, then reopen Search or refresh Jellyfin Web. Refresh after
+changing the enable setting. Hiding every filter also restores native search.
+Reordering is available by mouse, touch, or the Up/Down keys on a focused
+handle.
+
+Settings are stored on the server. Hiding a button only changes the plugin's
+interface; it does not restrict Jellyfin's native search or API. The settings
+API currently accepts changes from authenticated users, not only administrators.
+
+## Common questions
+
+### Where does it work?
+
+In the classic Jellyfin Web search page served by the plugin-enabled server.
+Native mobile or TV apps that do not load that web interface are not modified.
+The integration depends on Jellyfin Web's page structure and may need changes
+if it differs in your installation.
+
+### Why is a result missing?
+
+Check that the item has the relevant genre, tag, person credit, or other
+metadata in Jellyfin and that your account can access it. A filter matches
+existing metadata; it does not fetch new metadata.
+
+### Why is a search taking a while?
+
+Broad searches, especially **AND** searches, can require multiple requests and
+retrieve all matches before displaying them. Jellyfin's own search may also make
+background requests. The **Load more** buttons limit displayed items, not the
+number fetched.
+
+### How do I return to normal search?
+
+Turn off **Enable Jellyfin Enhanced Search** in the plugin settings, save, and
+refresh Jellyfin Web. Your settings remain available if you enable it again.
+If settings fail to load, native search remains available and you can retry.
+
+### Where can I report a problem?
+
+Open an [issue](https://github.com/MFerretti27/JellyDiscover/issues) and include
+your Jellyfin version, client, steps to reproduce, and any relevant errors.
+Do not post tokens or other private information.
+
+## Building from source
+
+Install Node.js 18 or newer and the .NET 10 SDK, then run:
+
+```sh
+npm run check
+npm test
+npm run test:server
+npm run package:server
+```
+
+The packaged archive is written to `artifacts/`. To build only the DLL, run
+`npm run build:server`; the DLL is produced at
+`server/JellyfinEnhancedSearch/bin/Release/net10.0/Jellyfin.Plugin.JellyfinEnhancedSearch.dll`.

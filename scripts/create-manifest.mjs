@@ -50,7 +50,7 @@ export function nextTag(tags, requested = '') {
 export function createManifest({ repository, tag, archiveName, archiveBytes, projectXml, history = [], now = new Date() }) {
     const version = parseTag(tag).join('.');
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(repository)) throw new Error('Use a GitHub owner/repository.');
-    if (archiveName !== `JellyDiscover_${version}.zip` || !archiveBytes.length) throw new Error('Archive must match the release version and be nonempty.');
+    if (archiveName !== `JellyfinEnhancedSearch_${version}.zip` || !archiveBytes.length) throw new Error('Archive must match the release version and be nonempty.');
     const controller = /<PackageReference\s+Include="Jellyfin.Controller"\s+Version="(\d+\.\d+\.\d+)"/.exec(projectXml)?.[1];
     const model = /<PackageReference\s+Include="Jellyfin.Model"\s+Version="(\d+\.\d+\.\d+)"/.exec(projectXml)?.[1];
     if (!controller || controller !== model) throw new Error('Jellyfin dependency versions must be pinned and match.');
@@ -60,7 +60,8 @@ export function createManifest({ repository, tag, archiveName, archiveBytes, pro
         const plugin = Array.isArray(manifest) && manifest.find(entry => entry.guid === GUID);
         const entry = plugin?.versions?.find(item => item.version === `${oldVersion}.0`);
         if (compareTags(oldTag, tag) >= 0 || !entry ||
-            entry.sourceUrl !== `${base}/download/${oldTag}/JellyDiscover_${oldVersion}.zip` ||
+            ![`JellyDiscover_${oldVersion}.zip`, `JellyfinEnhancedSearch_${oldVersion}.zip`]
+                .some(name => entry.sourceUrl === `${base}/download/${oldTag}/${name}`) ||
             !/^[a-f0-9]{32}$/i.test(entry.checksum) || !entry.targetAbi ||
             !Number.isFinite(Date.parse(entry.timestamp))) {
             throw new Error(`Invalid published manifest history for ${oldTag}.`);
@@ -70,7 +71,7 @@ export function createManifest({ repository, tag, archiveName, archiveBytes, pro
     if (new Set(history.map(entry => entry.tag)).size !== history.length) throw new Error('Duplicate release history.');
     const versions = [{
         version: `${version}.0`,
-        changelog: `JellyDiscover ${version}. [Release notes and installation instructions](${base}/tag/${tag}).`,
+        changelog: `Jellyfin Enhanced Search ${version}. [Release notes and installation instructions](${base}/tag/${tag}).`,
         targetAbi: `${controller}.0`,
         sourceUrl: `${base}/download/${tag}/${archiveName}`,
         checksum: createHash('md5').update(archiveBytes).digest('hex'),
@@ -79,7 +80,7 @@ export function createManifest({ repository, tag, archiveName, archiveBytes, pro
     versions.sort((left, right) => compareTags(`v${right.version.slice(0, -2)}`, `v${left.version.slice(0, -2)}`));
     return [{
         guid: GUID,
-        name: 'JellyDiscover',
+        name: 'Jellyfin Enhanced Search',
         overview: 'Enhanced media search by title, genre, tag, actor and director.',
         description: 'Server-wide search settings and grouped media search for Jellyfin Web. The DLL embeds and automatically injects the web client.',
         owner: repository.split('/')[0],
@@ -105,7 +106,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     const manifest = createManifest({
         repository, tag, archiveName: basename(archive), archiveBytes: readFileSync(archive),
-        projectXml: readFileSync(new URL('../server/JellyDiscover/JellyDiscover.csproj', import.meta.url), 'utf8'),
+        projectXml: readFileSync(new URL('../server/JellyfinEnhancedSearch/JellyfinEnhancedSearch.csproj', import.meta.url), 'utf8'),
         history: historyFlag ? publishedHistory(repository) : []
     });
     writeFileSync(output, `${JSON.stringify(manifest, null, 2)}\n`);

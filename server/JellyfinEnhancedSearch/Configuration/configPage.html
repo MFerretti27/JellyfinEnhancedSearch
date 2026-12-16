@@ -1,25 +1,25 @@
 <!doctype html>
 <html lang="en">
 <head>
-    <title>JellyDiscover</title>
+    <title>Jellyfin Enhanced Search</title>
 </head>
 <body>
-    <div id="jellyDiscoverConfigurationPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-checkbox,emby-button,emby-select">
+    <div id="jellyfinEnhancedSearchConfigurationPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-checkbox,emby-button,emby-select">
         <div data-role="content">
             <div class="content-primary">
-                <h1>JellyDiscover search filters</h1>
-                <p><label><input id="jellyDiscoverEnabled" type="checkbox" checked disabled> Enable JellyDiscover</label></p>
+                <h1>Jellyfin Enhanced Search</h1>
+                <p><label><input id="jellyfinEnhancedSearchEnabled" type="checkbox" checked disabled> Enable Jellyfin Enhanced Search</label></p>
                 <p>Save and refresh Jellyfin to apply this setting. When disabled, native search is used.</p>
-                <p id="jellyDiscoverReorderHelp">Choose which buttons everyone sees. Drag a handle to reorder, or focus it and use the Up / Down arrow keys. Save to apply changes.</p>
+                <p id="jellyfinEnhancedSearchReorderHelp">Choose which buttons everyone sees. Drag a handle to reorder, or focus it and use the Up / Down arrow keys. Save to apply changes.</p>
                 <p>Hiding every filter restores native search.</p>
-                <form id="jellyDiscoverSettingsForm">
-                    <fieldset id="jellyDiscoverSettingsFields" disabled class="verticalSection verticalSection-extrabottompadding">
+                <form id="jellyfinEnhancedSearchSettingsForm">
+                    <fieldset id="jellyfinEnhancedSearchSettingsFields" disabled class="verticalSection verticalSection-extrabottompadding">
                         <legend><h3 class="sectionTitle">Search buttons</h3></legend>
-                        <div id="jellyDiscoverFilterRows"></div>
+                        <div id="jellyfinEnhancedSearchFilterRows"></div>
                     </fieldset>
-                    <fieldset id="jellyDiscoverBehaviorFields" disabled class="verticalSection verticalSection-extrabottompadding">
+                    <fieldset id="jellyfinEnhancedSearchBehaviorFields" disabled class="verticalSection verticalSection-extrabottompadding">
                         <legend><h3 class="sectionTitle">Selection behavior</h3></legend>
-                        <template id="jellyDiscoverDefaultOptions">
+                        <template id="jellyfinEnhancedSearchDefaultOptions">
                             <option value="Title" selected>Title</option>
                             <option value="Genre">Genre</option>
                             <option value="Tag">Tag</option>
@@ -32,19 +32,19 @@
                             <option value="Language">Language</option>
                         </template>
                         <div class="selectContainer">
-                            <label class="selectLabel" for="jellyDiscoverDefaultSelection">Default selection</label>
-                            <select is="emby-select" id="jellyDiscoverDefaultSelection" class="emby-select"></select>
+                            <label class="selectLabel" for="jellyfinEnhancedSearchDefaultSelection">Default selection</label>
+                            <select is="emby-select" id="jellyfinEnhancedSearchDefaultSelection" class="emby-select"></select>
                         </div>
                         <p>The default filter is selected when Search opens. If it's hidden, the first visible filter is used instead.</p>
-                        <p><label><input id="jellyDiscoverAllowMultiple" type="checkbox"> Allow multiple filter selections</label></p>
-                        <template id="jellyDiscoverMatchOptions">
+                        <p><label><input id="jellyfinEnhancedSearchAllowMultiple" type="checkbox"> Allow multiple filter selections</label></p>
+                        <template id="jellyfinEnhancedSearchMatchOptions">
                             <option value="OR">OR - match any selected field</option>
                             <option value="AND">AND - match every selected field</option>
                         </template>
-                        <div id="jellyDiscoverMatchModeContainer" hidden>
+                        <div id="jellyfinEnhancedSearchMatchModeContainer" hidden>
                             <div class="selectContainer">
-                                <label class="selectLabel" for="jellyDiscoverMatchMode">Combine selected filters using</label>
-                                <select is="emby-select" id="jellyDiscoverMatchMode" class="emby-select"></select>
+                                <label class="selectLabel" for="jellyfinEnhancedSearchMatchMode">Combine selected filters using</label>
+                                <select is="emby-select" id="jellyfinEnhancedSearchMatchMode" class="emby-select"></select>
                             </div>
                             <p>For example, select Title and Actor and search for "Alien":</p>
                             <ul>
@@ -54,14 +54,14 @@
                         </div>
                     </fieldset>
                 </form>
-                <p id="jellyDiscoverSettingsStatus" role="status" aria-live="polite"></p>
-                <button id="jellyDiscoverSave" is="emby-button" type="submit" form="jellyDiscoverSettingsForm" class="raised button-submit" disabled>
+                <p id="jellyfinEnhancedSearchSettingsStatus" role="status" aria-live="polite"></p>
+                <button id="jellyfinEnhancedSearchSave" is="emby-button" type="submit" form="jellyfinEnhancedSearchSettingsForm" class="raised button-submit" disabled>
                     <span>Save</span>
                 </button>
             </div>
         </div>
 <style>
-                    #jellyDiscoverConfigurationPage #jellyDiscoverFilterRows {
+                    #jellyfinEnhancedSearchConfigurationPage #jellyfinEnhancedSearchFilterRows {
                         display: flex;
                         flex-direction: column;
                         gap: 8px;
@@ -73,7 +73,7 @@
                         padding: 12px;
                         background: rgba(0, 0, 0, 0.1);
                     }
-                    #jellyDiscoverConfigurationPage .jellydiscover-filter-row {
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row {
                         display: flex;
                         align-items: center;
                         gap: 12px;
@@ -84,56 +84,56 @@
                         cursor: move;
                         user-select: none;
                     }
-                    #jellyDiscoverConfigurationPage .jellydiscover-filter-row:hover {
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row:hover {
                         background: rgba(255, 255, 255, 0.05);
                     }
-                    #jellyDiscoverConfigurationPage .jellydiscover-filter-row input[type="checkbox"] {
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row input[type="checkbox"] {
                         width: 18px;
                         height: 18px;
                         flex-shrink: 0;
                         cursor: pointer;
                     }
-                    #jellyDiscoverConfigurationPage .jellydiscover-filter-name {
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-name {
                         flex: 1;
                         font-size: 0.95em;
                     }
-                    #jellyDiscoverConfigurationPage .jellydiscover-filter-handle {
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-handle {
                         flex-shrink: 0;
                         cursor: grab;
                         color: var(--labelTextColor);
                         font-size: 0.9em;
                     }
-                    #jellyDiscoverConfigurationPage .jellydiscover-filter-handle:active {
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-handle:active {
                         cursor: grabbing;
                     }
-                    #jellyDiscoverConfigurationPage .jellydiscover-filter-row.dragging {
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-row.dragging {
                         opacity: 0.5;
                         background: rgba(100, 150, 200, 0.1);
                     }
                 </style>
 
         <style>
-                    #jellyDiscoverConfigurationPage .verticalSection { border: 1px solid rgba(255,255,255,.12); border-radius: .5em; padding: .5em 1.2em 1em; margin: 0 0 1.5em; }
-                    #jellyDiscoverConfigurationPage .verticalSection legend { padding: 0 .4em; }
-                    #jellyDiscoverConfigurationPage .verticalSection legend h3 { margin: 0; }
+                    #jellyfinEnhancedSearchConfigurationPage .verticalSection { border: 1px solid rgba(255,255,255,.12); border-radius: .5em; padding: .5em 1.2em 1em; margin: 0 0 1.5em; }
+                    #jellyfinEnhancedSearchConfigurationPage .verticalSection legend { padding: 0 .4em; }
+                    #jellyfinEnhancedSearchConfigurationPage .verticalSection legend h3 { margin: 0; }
                 </style>
                 <script>
             (function () {
                 "use strict";
-                const page = document.querySelector("#jellyDiscoverConfigurationPage");
-                const form = page.querySelector("#jellyDiscoverSettingsForm");
-                const fields = page.querySelector("#jellyDiscoverSettingsFields");
-                const behaviorFields = page.querySelector("#jellyDiscoverBehaviorFields");
-                const rows = page.querySelector("#jellyDiscoverFilterRows");
-                const status = page.querySelector("#jellyDiscoverSettingsStatus");
-                const save = page.querySelector("#jellyDiscoverSave");
-                const enabled = page.querySelector("#jellyDiscoverEnabled");
-                const allowMultiple = page.querySelector("#jellyDiscoverAllowMultiple");
-                const matchMode = page.querySelector("#jellyDiscoverMatchMode");
-                const matchModeContainer = page.querySelector("#jellyDiscoverMatchModeContainer");
-                const defaultSelection = page.querySelector("#jellyDiscoverDefaultSelection");
-                const defaultTemplate = page.querySelector("#jellyDiscoverDefaultOptions");
-                const matchTemplate = page.querySelector("#jellyDiscoverMatchOptions");
+                const page = document.querySelector("#jellyfinEnhancedSearchConfigurationPage");
+                const form = page.querySelector("#jellyfinEnhancedSearchSettingsForm");
+                const fields = page.querySelector("#jellyfinEnhancedSearchSettingsFields");
+                const behaviorFields = page.querySelector("#jellyfinEnhancedSearchBehaviorFields");
+                const rows = page.querySelector("#jellyfinEnhancedSearchFilterRows");
+                const status = page.querySelector("#jellyfinEnhancedSearchSettingsStatus");
+                const save = page.querySelector("#jellyfinEnhancedSearchSave");
+                const enabled = page.querySelector("#jellyfinEnhancedSearchEnabled");
+                const allowMultiple = page.querySelector("#jellyfinEnhancedSearchAllowMultiple");
+                const matchMode = page.querySelector("#jellyfinEnhancedSearchMatchMode");
+                const matchModeContainer = page.querySelector("#jellyfinEnhancedSearchMatchModeContainer");
+                const defaultSelection = page.querySelector("#jellyfinEnhancedSearchDefaultSelection");
+                const defaultTemplate = page.querySelector("#jellyfinEnhancedSearchDefaultOptions");
+                const matchTemplate = page.querySelector("#jellyfinEnhancedSearchMatchOptions");
                 defaultSelection.append(defaultTemplate.content.cloneNode(true));
                 matchMode.append(matchTemplate.content.cloneNode(true));
                 function updateMatchModeVisibility() {
@@ -161,8 +161,8 @@
                     const userId = typeof client.getCurrentUserId === "function" ? client.getCurrentUserId() : "";
                     if (!token || !userId) throw new Error("Sign in as an administrator to manage these settings.");
                     const url = typeof client.getUrl === "function"
-                        ? client.getUrl("JellyDiscover/Settings")
-                        : "/JellyDiscover/Settings";
+                        ? client.getUrl("JellyfinEnhancedSearch/Settings")
+                        : "/JellyfinEnhancedSearch/Settings";
                     let response;
                     if (typeof client.ajax === "function") {
                         response = await client.ajax({
@@ -235,13 +235,13 @@
                         checkbox.type = "checkbox";
                         checkbox.checked = visible.includes(name);
                         const nameLabel = document.createElement("span");
-                        nameLabel.className = "jellydiscover-filter-name";
+                        nameLabel.className = "jellyfinenhancedsearch-filter-name";
                         nameLabel.textContent = name;
                         const handle = document.createElement("span");
-                        handle.className = "jellydiscover-filter-handle";
+                        handle.className = "jellyfinenhancedsearch-filter-handle";
                         handle.textContent = "⋮⋮";
                         handle.setAttribute("aria-label", `Reorder ${name}`);
-                        handle.setAttribute("aria-describedby", "jellyDiscoverReorderHelp");
+                        handle.setAttribute("aria-describedby", "jellyfinEnhancedSearchReorderHelp");
                         handle.addEventListener("keydown", event => {
                             if (fields.disabled || drag || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
                             event.preventDefault();
@@ -258,7 +258,7 @@
                         });
                         row.draggable = true;
                         handle.setAttribute("draggable", "true");
-                        row.className = "jellydiscover-filter-row";
+                        row.className = "jellyfinenhancedsearch-filter-row";
                         row.addEventListener("dragstart", event => {
                             if (fields.disabled) {
                                 event.preventDefault();
@@ -332,7 +332,7 @@
                     } catch (error) {
                         if (id !== generation || error.name === "AbortError") return;
                         status.textContent = `${error.message} Reopen this settings page to retry loading.`;
-                        console.error("[JellyDiscover] Settings load failed.", error);
+                        console.error("[Jellyfin Enhanced Search] Settings load failed.", error);
                     }
                 }
 
@@ -364,7 +364,7 @@
                     } catch (error) {
                         if (id !== generation || error.name === "AbortError") return;
                         status.textContent = error.message;
-                        console.error("[JellyDiscover] Settings save failed.", error);
+                        console.error("[Jellyfin Enhanced Search] Settings save failed.", error);
                     } finally {
                         if (id === generation) {
                             enabled.disabled = false;

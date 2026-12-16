@@ -1,0 +1,78 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const path = require("node:path");
+const { resolveFilters, MovieSearch } = require("../web/jellyfinenhancedsearch.js");
+
+test("fixture serves relationship-filtered media", async t => {
+    const child = spawn(process.execPath, [path.join(__dirname, "fixtures/server.js")], {
+        stdio: ["ignore", "pipe", "inherit"]
+    });
+    t.after(async () => {
+        if (child.exitCode === null && child.signalCode === null) {
+            child.kill();
+            await once(child, "exit");
+        }
+    });
+    const [chunk] = await Promise.race([
+        once(child.stdout, "data"),
+        once(child, "exit").then(() => { throw new Error("Fixture exited before starting"); })
+    ]);
+    const base = chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+    assert.ok(base, "fixture should announce its address");
+
+    async function get(pathname, params = {}) {
+        const url = new URL(`/jellyfin/${pathname}`, base);
+        url.searchParams.set("UserId", "fixture-user");
+        for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+        return fetch(url, { headers: { "X-Emby-Token": "fixture-token" } });
+    }
+    async function request(pathname, params) {
+        const response = await get(pathname, params);
+        assert.equal(response.status, 200);
+        return response.json();
+    }
+    const ids = result => result.Items.map(item => item.Id).sort();
+
+    await t.test("artist and album lists use OR within a filter and AND across filters", async () => {
+        assert.deepEqual(ids(await request("Items", { ArtistIds: "artist-1" })), ["album-1", "track-1"]);
+        assert.deepEqual(ids(await request("Items", { ArtistIds: "artist-1,artist-2" })),
+            ["album-1", "album-2", "track-1", "track-2"]);
+        assert.deepEqual(ids(await request("Items", { AlbumIds: "album-1" })), ["track-1"]);
+        assert.deepEqual(ids(await request("Items", { AlbumIds: "album-1,album-2" })), ["track-1", "track-2"]);
+        assert.deepEqual(ids(await request("Items", { ArtistIds: "artist-1,artist-2", AlbumIds: "album-2" })), ["track-2"]);
+        assert.deepEqual(ids(await request("Items", { ArtistIds: "missing" })), []);
+        const page = await request("Items", { ArtistIds: "artist-1,artist-2", Limit: "1", StartIndex: "1" });
+        assert.equal(page.TotalRecordCount, 4);
+        assert.equal(page.Items.length, 1);
+    });
+
+    await t.test("ParentId selects one parent and rejects invalid values", async () => {
+        assert.deepEqual(ids(await request("Items", { ParentId: "collection-1" })), ["alien", "blade"]);
+        assert.deepEqual(ids(await request("Items", { ParentId: "collection-2" })), ["blade"]);
+        assert.deepEqual(ids(await request("Items", { ParentId: "missing" })), []);
+        assert.deepEqual(ids(await request("Items", { ParentId: "album-1", AlbumIds: "album-1" })), ["track-1"]);
+        for (const value of ["", " ", "collection-1,collection-2", "collection-1,"]) {
+            assert.equal((await get("Items", { ParentId: value })).status, 400);
+        }
+        assert.equal((await get("Items?ParentId=collection-1&ParentId=collection-2")).status, 400);
+    });
+
+    await t.test("client searches return only related results", async () => {
+        for (const [mode, term, expected] of [
+            ["Artist", "Bowie", ["album-1", "track-1"]],
+            ["Album", "Heroes", ["track-1"]],
+            ["Collection", "Collection", ["alien", "blade"]]
+        ]) {
+            const filters = await resolveFilters(request, mode, term);
+            assert.ok(filters.length);
+            const search = new MovieSearch(request, filters);
+            const found = [];
+            while (search.hasMore) found.push(...await search.next());
+            assert.deepEqual(found.map(item => item.Id).sort(), expected);
+        }
+    });
+});

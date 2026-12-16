@@ -155,7 +155,7 @@
                 response = await client.ajax({ type: "GET", url, dataType: "json", headers: { "Accept": "application/json" }, signal });
             } else {
                 response = await fetcher(url, {
-                    headers: { "Accept": "application/json" },
+                    headers: { "Accept": "application/json", "X-Emby-Token": token },
                     signal,
                     credentials: "same-origin"
                 });
@@ -248,8 +248,7 @@
 
         const filterParams = {
             ...scope,
-            Recursive: true,
-            IncludeItemTypes: "Movie,Series,Episode,Video,MusicVideo"
+            Recursive: true
         };
         let filters;
         try {
@@ -340,7 +339,7 @@
                     Fields: "BasicSyncInfo", EnableImages: false
                 }));
                 for (const collection of data.Items) {
-                    if (!collection || typeof collection.Id !== "string" || !collection.Id || typeof collection.Name !== "string") {
+                    if (!collection || typeof collection.Id !== "string" || !collection.Id || collection.Id.includes(",") || typeof collection.Name !== "string") {
                         throw new Error("Jellyfin returned unsupported collection metadata.");
                     }
                     if (collection.Name.toLocaleLowerCase().includes(needle)) ids.push(collection.Id);
@@ -349,7 +348,7 @@
                 if (startIndex >= data.TotalRecordCount) break;
                 if (!data.Items.length) throw new Error("Jellyfin collection pagination stopped before completion.");
             }
-            return splitValues(ids, ",").map(value => ({ ParentId: value }));
+            return [...new Set(ids)].map(value => ({ ParentId: value }));
         }
         if (mode === "Artist") {
             const ids = [];
@@ -392,10 +391,11 @@
                     for (const stream of item.MediaStreams || []) {
                         if (stream && typeof stream.Language === "string" && stream.Language) languages.add(stream.Language);
                     }
-                    const aliases = LANGUAGE_ALIASES.get(needle) || [needle];
+                    const aliases = LANGUAGE_ALIASES.get(needle);
                     if ([...languages].some(language => {
                         const normalized = language.trim().toLocaleLowerCase();
-                        return aliases.some(alias => normalized === alias || normalized.includes(alias) || alias.includes(normalized));
+                        return aliases ? aliases.includes(normalized) :
+                            normalized === needle || (needle.length > 3 && normalized.length > 3 && normalized.includes(needle));
                     })) ids.push(item.Id);
                 }
                 startIndex += data.Items.length;
@@ -749,7 +749,8 @@
             playButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover play_arrow"));
 
             const userData = movie.UserData || {};
-            const playedButton = element("button", buttonClass);
+            const playedButton = document.createElement("button", { is: "emby-playstatebutton" });
+            playedButton.className = buttonClass;
             playedButton.type = "button";
             playedButton.setAttribute("is", "emby-playstatebutton");
             playedButton.dataset.action = "none";
@@ -761,7 +762,8 @@
             playedButton.setAttribute("aria-label", `${playedButton.title}: ${movie.Name}`);
             playedButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover check"));
 
-            const favoriteButton = element("button", buttonClass);
+            const favoriteButton = document.createElement("button", { is: "emby-ratingbutton" });
+            favoriteButton.className = buttonClass;
             favoriteButton.type = "button";
             favoriteButton.setAttribute("is", "emby-ratingbutton");
             favoriteButton.dataset.action = "none";

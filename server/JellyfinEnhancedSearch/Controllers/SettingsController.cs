@@ -70,6 +70,7 @@ public sealed class SettingsController : ControllerBase
     }
 
     [HttpPut]
+    [Authorize(Policy = Policies.RequiresElevation)]
     public IActionResult UpdateSettings([FromBody] SearchSettings settings)
     {
         if (!PluginConfiguration.IsValid(settings.VisibleFilters) || settings.MatchMode is not ("OR" or "AND")

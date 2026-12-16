@@ -70,7 +70,7 @@ test("matched Genre and Tag subsections are alphabetically ordered without count
 
     const tags = await resolveMatchedMetadata(async (path, params) => {
         assert.equal(path, "Items/Filters2");
-        assert.equal(params.IncludeItemTypes, "Movie,Series,Episode,Video,MusicVideo");
+        assert.equal(params.IncludeItemTypes, undefined);
         return { Tags: ["Space Opera", "Space", "Dystopia"] };
     }, "Tag", "Space");
     assert.deepEqual(tags, ["Space Opera", "Space"]);
@@ -213,7 +213,7 @@ test("Studio, Collection, Artist, Album and Language resolve to filtered media",
         assert.equal(path, "Items");
         assert.equal(params.Fields, "MediaStreams");
         assert.equal(params.SearchTerm, undefined);
-        return page([{ Id: "media-1", MediaStreams: [{ Language: "Space English" }] }]);
+        return page([{ Id: "media-1", MediaStreams: [{ Language: "English" }] }]);
     }, "Language", "eng");
     assert.deepEqual(language, [{ Ids: "media-1" }]);
 
@@ -224,10 +224,28 @@ test("Language accepts ISO codes and full English names", async () => {
     for (const term of ["eng", "en", "english", "English"]) {
         const filters = await resolveFilters(async () => page([
             { Id: "english-1", MediaStreams: [{ Language: "eng" }] },
-            { Id: "english-2", MediaStreams: [{ Language: "English" }] }
+            { Id: "english-2", MediaStreams: [{ Language: "English" }] },
+            { Id: "bengali", MediaStreams: [{ Language: "ben" }] },
+            { Id: "french", MediaStreams: [{ Language: "French" }] }
         ]), "Language", term);
         assert.deepEqual(filters, [{ Ids: "english-1,english-2" }]);
     }
+    assert.deepEqual(await resolveFilters(async () => page([
+        { Id: "english", MediaStreams: [{ Language: "English" }] },
+        { Id: "code", MediaStreams: [{ Language: "eng" }] }
+    ]), "Language", "engl"), [{ Ids: "english" }]);
+});
+
+test("Collection creates one filter per distinct matching collection", async () => {
+    const filters = await resolveFilters(async () => page([
+        { Id: "collection-1", Name: "Marvel One" },
+        { Id: "collection-2", Name: "Marvel Two" },
+        { Id: "collection-1", Name: "Marvel One" }
+    ]), "Collection", "marvel");
+    assert.deepEqual(filters, [{ ParentId: "collection-1" }, { ParentId: "collection-2" }]);
+    await assert.rejects(resolveFilters(async () => page([
+        { Id: "collection-1,collection-2", Name: "Marvel" }
+    ]), "Collection", "marvel"), /unsupported collection metadata/);
 });
 
 test("Language scans every page without constraining media names to the language term", async () => {
@@ -252,6 +270,7 @@ test("Genre and Tag prefer Filters endpoint and fall back to paginated Items", a
         const fromFilters = await resolveFilters(async (path, params) => {
             assert.equal(path, "Items/Filters2");
             assert.equal(params.Recursive, true);
+            assert.equal(params.IncludeItemTypes, undefined);
             return { [key]: key === "Genres"
                 ? [{ Name: "Action", Id: "genre-1" }, { Name: "Action & Adventure", Id: "genre-2" }]
                 : ["Action", "Action & Adventure"] };
@@ -267,6 +286,17 @@ test("Genre and Tag prefer Filters endpoint and fall back to paginated Items", a
             return page([{ Id: "1", [key]: ["Action", "Drama"] }], 1);
         }, mode, "Action", undefined);
         assert.deepEqual(fallback, [{ [key]: "Action" }]);
+    }
+});
+
+test("Genre and Tag discovery includes video and audio metadata", async () => {
+    for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
+        const filters = await resolveFilters(async (path, params) => {
+            assert.equal(path, "Items/Filters2");
+            assert.equal(params.IncludeItemTypes, undefined);
+            return { [key]: ["Romance", "Rock"] };
+        }, mode, "ro");
+        assert.deepEqual(filters, [{ [key]: "Romance|Rock" }]);
     }
 });
 
@@ -334,6 +364,8 @@ test("media cards include Jellyfin-native play, watched and favorite controls", 
     assert.match(source, /playButton\.dataset\.action = "resume"/);
     assert.match(source, /setAttribute\("is", "emby-playstatebutton"\)/);
     assert.match(source, /setAttribute\("is", "emby-ratingbutton"\)/);
+    assert.match(source, /document\.createElement\("button", \{ is: "emby-playstatebutton" \}\)/);
+    assert.match(source, /document\.createElement\("button", \{ is: "emby-ratingbutton" \}\)/);
     assert.match(source, /dataset\.played = String\(Boolean\(userData\.Played\)\)/);
     assert.match(source, /dataset\.isfavorite = String\(Boolean\(userData\.IsFavorite\)\)/);
     assert.match(source, /cardOverlayFab-primary/);
@@ -650,6 +682,7 @@ test("API requests use signed-in user/token and preserve server base paths", asy
         assert.equal(params.get("UserId"), "restricted-user");
         assert.equal(params.get("SearchTerm"), "A & B / C");
         assert.equal(options.headers["Accept"], "application/json");
+        assert.equal(options.headers["X-Emby-Token"], "test-token");
         assert.equal(options.signal, signal);
         assert.equal(options.credentials, "same-origin");
         return { ok: true, json: async () => page([]) };

@@ -99,10 +99,17 @@ try
     using var legacyProbe = await client.GetAsync("/JellyDiscover/AuthProbe");
     Check(legacyProbe.StatusCode == HttpStatusCode.OK, "Legacy authentication probe remains available");
     using var legacySave = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings { VisibleFilters = ["Title"] });
-    Check(legacySave.StatusCode == HttpStatusCode.NoContent
-        && Plugin.Instance!.Configuration.VisibleFilters.SequenceEqual(["Title"]), "Legacy settings updates reach the same configuration");
-    using var denied = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = ["Actor"] });
-    Check(denied.StatusCode == HttpStatusCode.NoContent, "Signed-in fixture users can save through the authenticated dashboard API");
+    Check(legacySave.StatusCode == HttpStatusCode.Forbidden, "Ordinary users cannot update settings through the legacy endpoint");
+    using var readerDenied = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = ["Actor"] });
+    Check(readerDenied.StatusCode == HttpStatusCode.Forbidden, "Ordinary users cannot update settings through the current endpoint");
+    client.DefaultRequestHeaders.Remove("X-Fixture-Role");
+    client.DefaultRequestHeaders.Add("X-Fixture-Role", "Admin");
+    using var adminLegacySave = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings { VisibleFilters = ["Title"] });
+    Check(adminLegacySave.StatusCode == HttpStatusCode.NoContent
+        && Plugin.Instance!.Configuration.VisibleFilters.SequenceEqual(["Title"]), "Administrators can update settings through the legacy endpoint");
+    using var adminSave = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = ["Actor"] });
+    Check(adminSave.StatusCode == HttpStatusCode.NoContent
+        && Plugin.Instance!.Configuration.VisibleFilters.SequenceEqual(["Actor"]), "Administrators can update settings through the current endpoint");
     foreach (var invalid in new string[]?[] { null, ["Title", "Title"], ["Unknown"] })
     {
         using var response = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = invalid });

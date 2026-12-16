@@ -8,13 +8,18 @@ const { MODES, validateSettings, selectionBehavior } = require("../../web/jellyf
 let settings = { Enabled: true, VisibleFilters: [...MODES], AllowMultipleSelection: false, MatchMode: "OR" };
 
 const movies = [
-    { Id: "alien", Name: "Alien", Type: "Movie", ProductionYear: 1979, Genres: ["Science Fiction", "Action", "Anime"], Tags: ["Space", "Space Opera"], StudioIds: ["columbia"], UserData: { Played: false, IsFavorite: false }, MediaStreams: [{ Language: "eng" }], People: [{ Id: "sigourney", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
-    { Id: "blade", Name: "Blade Runner", Type: "Movie", ProductionYear: 1982, Genres: ["Science Fiction"], Tags: ["Dystopia"], StudioIds: ["columbia"], UserData: { Played: true, IsFavorite: true }, People: [{ Id: "harrison", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
+    { Id: "alien", Name: "Alien", Type: "Movie", ProductionYear: 1979, Genres: ["Science Fiction", "Action", "Anime"], Tags: ["Space", "Space Opera"], StudioIds: ["columbia"], ParentIds: ["collection-1"], UserData: { Played: false, IsFavorite: false }, MediaStreams: [{ Language: "eng" }], People: [{ Id: "sigourney", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
+    { Id: "blade", Name: "Blade Runner", Type: "Movie", ProductionYear: 1982, Genres: ["Science Fiction"], Tags: ["Dystopia"], StudioIds: ["columbia"], ParentIds: ["collection-1", "collection-2"], UserData: { Played: true, IsFavorite: true }, People: [{ Id: "harrison", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
     { Id: "cameo", Name: "Director Cameo", Type: "Movie", Genres: ["Comedy"], Tags: ["Cameo"], StudioIds: ["paramount"], People: [{ Id: "ridley", Role: "Actor" }] },
     { Id: "studio-1", Name: "Columbia Pictures", Type: "Studio", Genres: ["Drama"], Tags: ["Studio"] },
     { Id: "collection-1", Name: "Space Collection", Type: "BoxSet", Genres: ["Adventure"], Tags: ["Collection"] },
+    { Id: "collection-2", Name: "Dystopia Collection", Type: "BoxSet", Genres: ["Adventure"], Tags: ["Collection"] },
     { Id: "artist-1", Name: "David Bowie", Type: "MusicArtist", Genres: ["Rock"], Tags: ["Artist"] },
-    { Id: "album-1", Name: "Heroes", Type: "MusicAlbum", Genres: ["Rock"], Tags: ["Album"] },
+    { Id: "artist-2", Name: "Other Artist", Type: "MusicArtist", Genres: ["Rock"], Tags: ["Artist"] },
+    { Id: "album-1", Name: "Heroes", Type: "MusicAlbum", Genres: ["Rock"], Tags: ["Album"], ArtistIds: ["artist-1"] },
+    { Id: "album-2", Name: "Other Album", Type: "MusicAlbum", Genres: ["Rock"], Tags: ["Album"], ArtistIds: ["artist-2"] },
+    { Id: "track-1", Name: "Heroes Track", Type: "Audio", Genres: ["Rock"], Tags: ["Music"], ArtistIds: ["artist-1"], AlbumIds: ["album-1"], ParentIds: ["album-1"] },
+    { Id: "track-2", Name: "Other Track", Type: "Audio", Genres: ["Rock"], Tags: ["Music"], ArtistIds: ["artist-2"], AlbumIds: ["album-2"], ParentIds: ["album-2"] },
     ...["Series", "Season", "Episode", "Audio", "MusicAlbum", "MusicArtist", "MusicVideo",
         "Video", "Book", "AudioBook", "Photo", "PhotoAlbum", "BoxSet", "Playlist", "LiveTvChannel"].map(Type => ({
         Id: `media-${Type}`, Name: `Mixed ${Type}`, Type, Genres: ["Mixed"], Tags: ["Mixed"],
@@ -143,6 +148,12 @@ const server = http.createServer((request, response) => {
             movies.some(movie => (movie.People || []).some(credit =>
                 credit.Id === person.Id && roles.includes(credit.Role))));
     } else if (url.pathname === "/jellyfin/Items") {
+        if (params.has("ParentId") &&
+            (params.getAll("ParentId").length !== 1 || !params.get("ParentId").trim() || params.get("ParentId").includes(","))) {
+            response.writeHead(400);
+            response.end(JSON.stringify({ error: "ParentId must contain a single ID" }));
+            return;
+        }
         result = movies.filter(movie => {
             if (params.has("Ids") && !params.get("Ids").split(",").includes(movie.Id)) return false;
             if (params.has("IncludeItemTypes") && !params.get("IncludeItemTypes").split(",").includes(movie.Type)) return false;
@@ -153,6 +164,10 @@ const server = http.createServer((request, response) => {
             }
             if (params.has("StudioIds") &&
                 (!movie.StudioIds || !movie.StudioIds.some(id => params.get("StudioIds").split(",").includes(id)))) return false;
+            for (const key of ["ArtistIds", "AlbumIds"]) {
+                if (params.has(key) && !(movie[key] || []).some(id => params.get(key).split(",").includes(id))) return false;
+            }
+            if (params.has("ParentId") && !(movie.ParentIds || []).includes(params.get("ParentId"))) return false;
             return !params.has("PersonIds") || (movie.People || []).some(credit =>
                 params.get("PersonIds").split(",").includes(credit.Id) &&
                 params.get("PersonTypes").split(",").includes(credit.Role));

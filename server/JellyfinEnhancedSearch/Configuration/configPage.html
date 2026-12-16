@@ -102,6 +102,14 @@
                         cursor: grab;
                         color: var(--labelTextColor);
                         font-size: 0.9em;
+                        border: 0;
+                        padding: 4px;
+                        background: transparent;
+                        font: inherit;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-handle:focus-visible {
+                        outline: 2px solid currentColor;
+                        outline-offset: 2px;
                     }
                     #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-filter-handle:active {
                         cursor: grabbing;
@@ -179,7 +187,8 @@
                             method, signal, credentials: "same-origin",
                             headers: {
                                 "Content-Type": "application/json",
-                                "Accept": "application/json"
+                                "Accept": "application/json",
+                                "X-Emby-Token": token
                             },
                             ...(body ? { body: JSON.stringify(body) } : {})
                         });
@@ -208,8 +217,9 @@
                     status.textContent = `${row.dataset.filter} moved to position ${position} of ${rows.children.length}. Save to apply to everyone.`;
                 }
 
-                function clearDrag() {
+                function clearDrag(restoreOrder = false) {
                     if (!drag) return;
+                    if (restoreOrder) rows.replaceChildren(...drag.originalOrder);
                     if (drag.handle && drag.handle.classList) drag.handle.classList.remove("dragging");
                     for (const candidate of rows.children) candidate.classList.remove("dragging");
                     drag = undefined;
@@ -219,9 +229,31 @@
                     if (event.key === "Escape" && drag) {
                         event.preventDefault();
                         event.stopPropagation();
-                        clearDrag();
+                        clearDrag(true);
                         status.textContent = "Reorder cancelled. No order changes were made.";
                     }
+                });
+
+                rows.addEventListener("dragover", event => {
+                    if (!drag || fields.disabled) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    const dragging = drag.row;
+                    const candidates = [...rows.children].filter(candidate => candidate !== dragging);
+                    const after = candidates.reduce((closest, candidate) => {
+                        const box = candidate.getBoundingClientRect();
+                        const offset = event.clientY - box.top - box.height / 2;
+                        return offset < 0 && offset > closest.offset
+                            ? { offset, element: candidate }
+                            : closest;
+                    }, { offset: Number.NEGATIVE_INFINITY }).element;
+                    if (!after) rows.appendChild(dragging);
+                    else rows.insertBefore(dragging, after);
+                });
+                rows.addEventListener("drop", event => {
+                    if (!drag || fields.disabled) return;
+                    event.preventDefault();
+                    drag.dropped = true;
                 });
 
                 function render(visible) {
@@ -233,11 +265,14 @@
                         row.dataset.filter = name;
                         const checkbox = document.createElement("input");
                         checkbox.type = "checkbox";
+                        checkbox.id = `jellyfinEnhancedSearchFilter${name}`;
                         checkbox.checked = visible.includes(name);
-                        const nameLabel = document.createElement("span");
+                        const nameLabel = document.createElement("label");
                         nameLabel.className = "jellyfinenhancedsearch-filter-name";
+                        nameLabel.htmlFor = checkbox.id;
                         nameLabel.textContent = name;
-                        const handle = document.createElement("span");
+                        const handle = document.createElement("button");
+                        handle.type = "button";
                         handle.className = "jellyfinenhancedsearch-filter-handle";
                         handle.textContent = "⋮⋮";
                         handle.setAttribute("aria-label", `Reorder ${name}`);
@@ -264,30 +299,13 @@
                                 event.preventDefault();
                                 return;
                             }
-                            drag = { row, handle };
+                            drag = { row, handle, originalOrder: [...rows.children], dropped: false };
                             row.classList.add("dragging");
                             event.dataTransfer.effectAllowed = "move";
                             event.dataTransfer.setData("text/plain", name);
                         });
                         row.addEventListener("dragend", () => {
-                            row.classList.remove("dragging");
-                            drag = undefined;
-                        });
-                        rows.addEventListener("dragover", event => {
-                            if (!drag || fields.disabled) return;
-                            event.preventDefault();
-                            event.dataTransfer.dropEffect = "move";
-                            const dragging = drag.row;
-                            const candidates = [...rows.children].filter(candidate => candidate !== dragging);
-                            const after = candidates.reduce((closest, candidate) => {
-                                const box = candidate.getBoundingClientRect();
-                                const offset = event.clientY - box.top - box.height / 2;
-                                return offset < 0 && offset > closest.offset
-                                    ? { offset, element: candidate }
-                                    : closest;
-                            }, { offset: Number.NEGATIVE_INFINITY }).element;
-                            if (!after) rows.appendChild(dragging);
-                            else rows.insertBefore(dragging, after);
+                            if (drag && drag.row === row) clearDrag(!drag.dropped);
                         });
                         row.append(checkbox, nameLabel, handle);
                         rows.append(row);

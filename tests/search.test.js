@@ -155,9 +155,11 @@ test("settings use authenticated endpoint; only a missing companion plugin uses 
         assert.equal(path, "JellyDiscover/Settings");
         assert.deepEqual(params, {});
         return { VisibleFilters: ["Actor", "Genre"] };
-    }), { modes: ["Actor", "Genre"], allowMultiple: true, matchMode: "OR", defaultSelection: "Title", notice: "" });
+    }), { modes: ["Actor", "Genre"], enabled: true, allowMultiple: false, matchMode: "OR", defaultSelection: "Title", notice: "" });
     const missing = await loadSettings(async () => { throw Object.assign(new Error("missing"), { status: 404 }); });
     assert.deepEqual(missing.modes, MODES);
+    assert.equal(missing.allowMultiple, false);
+    assert.equal(missing.enabled, true);
     assert.match(missing.notice, /HTTP 404/);
     for (const status of [401, 403, 500]) {
         await assert.rejects(loadSettings(async () => { throw Object.assign(new Error(`HTTP ${status}`), { status }); }),
@@ -166,10 +168,14 @@ test("settings use authenticated endpoint; only a missing companion plugin uses 
     await assert.rejects(loadSettings(async () => ({})), /unsupported/);
 });
 
-test("selection behavior defaults preserve old settings and validates explicit options", () => {
-    assert.deepEqual(selectionBehavior({}), { allowMultiple: true, matchMode: "OR", defaultSelection: "Title" });
+test("selection behavior defaults to single selection and validates explicit options", () => {
+    assert.deepEqual(selectionBehavior({}), { enabled: true, allowMultiple: false, matchMode: "OR", defaultSelection: "Title" });
+    assert.deepEqual(selectionBehavior({ AllowMultipleSelection: true }),
+        { enabled: true, allowMultiple: true, matchMode: "OR", defaultSelection: "Title" });
     assert.deepEqual(selectionBehavior({ AllowMultipleSelection: false, MatchMode: "AND" }),
-        { allowMultiple: false, matchMode: "AND", defaultSelection: "Title" });
+        { enabled: true, allowMultiple: false, matchMode: "AND", defaultSelection: "Title" });
+    assert.equal(selectionBehavior({ Enabled: false }).enabled, false);
+    assert.throws(() => selectionBehavior({ Enabled: "false" }), /unsupported/);
     assert.throws(() => selectionBehavior({ AllowMultipleSelection: "yes" }), /unsupported/);
     assert.throws(() => selectionBehavior({ MatchMode: "XOR" }), /unsupported/);
 });
@@ -331,6 +337,15 @@ test("media cards include Jellyfin-native play, watched and favorite controls", 
     assert.match(source, /dataset\.played = String\(Boolean\(userData\.Played\)\)/);
     assert.match(source, /dataset\.isfavorite = String\(Boolean\(userData\.IsFavorite\)\)/);
     assert.match(source, /cardOverlayFab-primary/);
+});
+
+test("media sections use Jellyfin's action container for the native item menu", () => {
+    const source = require("node:fs").readFileSync("web/jellydiscover.js", "utf8");
+    assert.match(source, /<div is="emby-itemscontainer" data-multiselect="false"/);
+    assert.match(source, /moreButton\.dataset\.action = "menu"/);
+    assert.match(source, /card\.dataset\.isfolder = String\(movie\.IsFolder === true\)/);
+    assert.match(source, /card\.dataset\.mediatype = movie\.MediaType \|\| ""/);
+    assert.match(source, /content\.notifyRefreshNeeded = inForeground/);
 });
 
 test("section pages display at most 100 more items per request", () => {

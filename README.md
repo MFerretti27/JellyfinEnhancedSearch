@@ -3,8 +3,8 @@
 A Jellyfin **web-client plugin** that adds configurable **Title**, **Genre**,
 **Tag**, **Actor**, **Director**, **Studio**, **Collection**, **Artist**,
 **Album**, and **Language** buttons centered directly below the existing search
-text box. By default, select one or more buttons to search all media matching
-**any selected field (OR)**. Administrators can require single selection or
+text box. By default, select one button to search a single field. Administrators
+can enable multiple selection and search **any selected field (OR)** or
 **all selected fields (AND)**. Each field uses the same search text. The configured
 default (initially **Title**) is selected when visible; otherwise, the first
 visible filter is selected.
@@ -57,8 +57,9 @@ The DLL contains and serves the JellyDiscover web client automatically. No JavaS
    **Up / Down** to reorder. The highlighted edge shows where the row will land.
    In **Selection behavior**, enable/disable **Allow multiple filter selections**
    and choose **OR** (any field) or **AND** (every field). Then click **Save**.
-   The matching dropdown is disabled in single-selection mode; its saved choice
+   The matching dropdown is hidden in single-selection mode; its saved choice
    is retained for when multiple selection is enabled again.
+   Multiple selection is off by default; existing saved settings are preserved.
    **Default selection** chooses which filter is selected when Search opens.
    It starts as **Title** and can be changed to any filter. If that filter is hidden,
    the first visible filter is selected instead; hiding every filter still displays
@@ -72,6 +73,10 @@ browser storage. Ordinary signed-in users can read the visible filter list;
 only Jellyfin administrators can save it. Hidden filters cannot be selected
 through JellyDiscover's UI. This is a presentation setting, not a restriction
 on Jellyfin's existing API or native search.
+
+The **Enable JellyDiscover** setting is on by default. Turning it off and saving
+restores native search after refreshing Jellyfin; the plugin settings remain
+available so it can be enabled again. Refresh after enabling it again, too.
 
 All filters are visible in the original order by default. Hiding every filter
 restores the native search results with no JellyDiscover controls or disabled

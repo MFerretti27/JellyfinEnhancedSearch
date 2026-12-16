@@ -8,6 +8,8 @@
         <div data-role="content">
             <div class="content-primary">
                 <h1>JellyDiscover search filters</h1>
+                <p><label><input id="jellyDiscoverEnabled" type="checkbox" checked disabled> Enable JellyDiscover</label></p>
+                <p>Save and refresh Jellyfin to apply this setting. When disabled, native search is used.</p>
                 <p id="jellyDiscoverReorderHelp">Choose which buttons everyone sees. Drag a handle to reorder, or focus it and use the Up / Down arrow keys. Save to apply changes.</p>
                 <p>Hiding every filter restores native search.</p>
                 <form id="jellyDiscoverSettingsForm">
@@ -33,17 +35,23 @@
                             <label class="selectLabel" for="jellyDiscoverDefaultSelection">Default selection</label>
                             <select is="emby-select" id="jellyDiscoverDefaultSelection" class="emby-select"></select>
                         </div>
-                        <p>The default is selected when Search opens. If hidden, the first visible filter is selected. With all filters hidden, nothing is selected.</p>
-                        <p><label><input id="jellyDiscoverAllowMultiple" type="checkbox" checked> Allow multiple filter selections</label></p>
+                        <p>The default filter is selected when Search opens. If it's hidden, the first visible filter is used instead.</p>
+                        <p><label><input id="jellyDiscoverAllowMultiple" type="checkbox"> Allow multiple filter selections</label></p>
                         <template id="jellyDiscoverMatchOptions">
                             <option value="OR">OR - match any selected field</option>
                             <option value="AND">AND - match every selected field</option>
                         </template>
-                        <div class="selectContainer">
-                            <label class="selectLabel" for="jellyDiscoverMatchMode">Combine selected filters using</label>
-                            <select is="emby-select" id="jellyDiscoverMatchMode" class="emby-select"></select>
+                        <div id="jellyDiscoverMatchModeContainer" hidden>
+                            <div class="selectContainer">
+                                <label class="selectLabel" for="jellyDiscoverMatchMode">Combine selected filters using</label>
+                                <select is="emby-select" id="jellyDiscoverMatchMode" class="emby-select"></select>
+                            </div>
+                            <p>For example, select Title and Actor and search for "Alien":</p>
+                            <ul>
+                                <li><strong>OR:</strong> Finds media with "Alien" in the title or an actor's name (or both).</li>
+                                <li><strong>AND:</strong> Finds media with "Alien" in both the title and an actor's name.</li>
+                            </ul>
                         </div>
-                        <p>The same search text is used for each field. With single selection, only one field is searched.</p>
                     </fieldset>
                 </form>
                 <p id="jellyDiscoverSettingsStatus" role="status" aria-live="polite"></p>
@@ -119,16 +127,25 @@
                 const rows = page.querySelector("#jellyDiscoverFilterRows");
                 const status = page.querySelector("#jellyDiscoverSettingsStatus");
                 const save = page.querySelector("#jellyDiscoverSave");
+                const enabled = page.querySelector("#jellyDiscoverEnabled");
                 const allowMultiple = page.querySelector("#jellyDiscoverAllowMultiple");
                 const matchMode = page.querySelector("#jellyDiscoverMatchMode");
+                const matchModeContainer = page.querySelector("#jellyDiscoverMatchModeContainer");
                 const defaultSelection = page.querySelector("#jellyDiscoverDefaultSelection");
                 const defaultTemplate = page.querySelector("#jellyDiscoverDefaultOptions");
                 const matchTemplate = page.querySelector("#jellyDiscoverMatchOptions");
                 defaultSelection.append(defaultTemplate.content.cloneNode(true));
                 matchMode.append(matchTemplate.content.cloneNode(true));
-                allowMultiple.addEventListener("change", () => {
+                function updateMatchModeVisibility() {
+                    matchModeContainer.hidden = !allowMultiple.checked;
                     matchMode.disabled = !allowMultiple.checked;
-                });
+                }
+                allowMultiple.addEventListener("change", updateMatchModeVisibility);
+                function updateEnabledState() {
+                    fields.disabled = !enabled.checked;
+                    behaviorFields.disabled = !enabled.checked;
+                }
+                enabled.addEventListener("change", updateEnabledState);
                 const allowed = ["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"];
                 let configuration;
                 let controller;
@@ -284,6 +301,7 @@
                     const id = ++generation;
                     fields.disabled = true;
                     behaviorFields.disabled = true;
+                    enabled.disabled = true;
                     save.disabled = true;
                     configuration = undefined;
                     status.textContent = "Loading server settings...";
@@ -291,22 +309,24 @@
                         const settings = await request("GET", undefined, controller.signal);
                         if (id !== generation) return;
                         const visible = settings.VisibleFilters;
-                        const multiple = settings.AllowMultipleSelection ?? true;
+                        const isEnabled = settings.Enabled ?? true;
+                        const multiple = settings.AllowMultipleSelection ?? false;
                         const matching = settings.MatchMode ?? "OR";
                         const initialSelection = settings.DefaultSelection ?? "Title";
                         if (!Array.isArray(visible) || visible.some(name => !allowed.includes(name)) ||
-                            new Set(visible).size !== visible.length || typeof multiple !== "boolean" ||
+                            new Set(visible).size !== visible.length || typeof isEnabled !== "boolean" || typeof multiple !== "boolean" ||
                             !["OR", "AND"].includes(matching) || !allowed.includes(initialSelection)) {
                             throw new Error("Server returned unsupported filter settings.");
                         }
                         configuration = settings;
                         render(visible);
+                        enabled.checked = isEnabled;
                         allowMultiple.checked = multiple;
                         matchMode.value = matching;
-                        matchMode.disabled = !multiple;
+                        updateMatchModeVisibility();
                         defaultSelection.value = initialSelection;
-                        fields.disabled = false;
-                        behaviorFields.disabled = false;
+                        enabled.disabled = false;
+                        updateEnabledState();
                         save.disabled = false;
                         status.textContent = "Settings apply to all users after reopening Search or refreshing Jellyfin.";
                     } catch (error) {
@@ -318,7 +338,7 @@
 
                 form.addEventListener("submit", async event => {
                     event.preventDefault();
-                    if (!configuration || fields.disabled) return;
+                    if (!configuration || save.disabled) return;
                     clearDrag();
                     const visible = [...rows.children]
                         .filter(row => row.querySelector("input").checked)
@@ -326,10 +346,12 @@
                     const id = generation;
                     fields.disabled = true;
                     behaviorFields.disabled = true;
+                    enabled.disabled = true;
                     save.disabled = true;
                     status.textContent = "Saving server settings...";
                     try {
                         const settings = {
+                            Enabled: enabled.checked,
                             VisibleFilters: visible,
                             AllowMultipleSelection: allowMultiple.checked,
                             MatchMode: matchMode.value,
@@ -345,8 +367,8 @@
                         console.error("[JellyDiscover] Settings save failed.", error);
                     } finally {
                         if (id === generation) {
-                            fields.disabled = false;
-                            behaviorFields.disabled = false;
+                            enabled.disabled = false;
+                            updateEnabledState();
                             save.disabled = false;
                         }
                     }

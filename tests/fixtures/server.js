@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { MODES, validateSettings, selectionBehavior } = require("../../web/jellydiscover.js");
 
-let settings = { VisibleFilters: [...MODES], AllowMultipleSelection: true, MatchMode: "OR" };
+let settings = { Enabled: true, VisibleFilters: [...MODES], AllowMultipleSelection: false, MatchMode: "OR" };
 
 const movies = [
     { Id: "alien", Name: "Alien", Type: "Movie", ProductionYear: 1979, Genres: ["Science Fiction", "Action", "Anime"], Tags: ["Space", "Space Opera"], StudioIds: ["columbia"], UserData: { Played: false, IsFavorite: false }, MediaStreams: [{ Language: "eng" }], People: [{ Id: "sigourney", Role: "Actor" }, { Id: "ridley", Role: "Director" }] },
@@ -49,7 +49,11 @@ const server = http.createServer((request, response) => {
             window.ApiClient = {
                 getCurrentUserId: () => "fixture-user",
                 accessToken: () => "fixture-token",
-                getUrl: path => "/jellyfin/" + path
+                getUrl: path => "/jellyfin/" + path,
+                ajax: options => fetch(options.url, {
+                    method: options.type, body: options.data, signal: options.signal,
+                    headers: { ...options.headers, "Content-Type": "application/json", "X-Emby-Token": "fixture-token" }
+                })
             };
             document.addEventListener("DOMContentLoaded", () =>
                 document.querySelector("#jellyDiscoverConfigurationPage").dispatchEvent(new Event("viewshow")));

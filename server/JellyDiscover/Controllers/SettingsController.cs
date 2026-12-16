@@ -8,10 +8,12 @@ namespace Jellyfin.Plugin.JellyDiscover.Controllers;
 
 public sealed class SearchSettings
 {
+    [JsonPropertyName("Enabled")]
+    public bool Enabled { get; set; } = true;
     [JsonPropertyName("VisibleFilters")]
     public string[]? VisibleFilters { get; set; }
     [JsonPropertyName("AllowMultipleSelection")]
-    public bool AllowMultipleSelection { get; set; } = true;
+    public bool AllowMultipleSelection { get; set; } = false;
     [JsonPropertyName("MatchMode")]
     public string MatchMode { get; set; } = "OR";
     [JsonPropertyName("DefaultSelection")]
@@ -35,6 +37,7 @@ public sealed class SettingsController : ControllerBase
         var configuration = plugin.Configuration;
         return new SearchSettings
         {
+            Enabled = configuration.Enabled,
             VisibleFilters = configuration.VisibleFilters.ToArray(),
             AllowMultipleSelection = configuration.AllowMultipleSelection,
             MatchMode = configuration.MatchMode,
@@ -80,6 +83,7 @@ public sealed class SettingsController : ControllerBase
 
         plugin.UpdateConfiguration(new PluginConfiguration
         {
+            Enabled = settings.Enabled,
             VisibleFilters = settings.VisibleFilters!.ToArray(),
             AllowMultipleSelection = settings.AllowMultipleSelection,
             MatchMode = settings.MatchMode,

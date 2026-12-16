@@ -16,7 +16,8 @@ public sealed class JellyDiscoverStartupFilter : IStartupFilter
         {
             app.Use(async (context, nextMiddleware) =>
             {
-                if (!HttpMethods.IsGet(context.Request.Method) || !IsIndexRequest(context.Request.Path))
+                if (Plugin.Instance?.Configuration.Enabled == false
+                    || !HttpMethods.IsGet(context.Request.Method) || !IsIndexRequest(context.Request.Path))
                 {
                     await nextMiddleware();
                     return;

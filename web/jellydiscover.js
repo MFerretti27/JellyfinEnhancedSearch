@@ -420,14 +420,15 @@
     }
 
     function selectionBehavior(settings) {
-        const allowMultiple = settings.AllowMultipleSelection ?? true;
+        const enabled = settings.Enabled ?? true;
+        const allowMultiple = settings.AllowMultipleSelection ?? false;
         const matchMode = settings.MatchMode ?? "OR";
         const defaultSelection = settings.DefaultSelection ?? "Title";
-        if (typeof allowMultiple !== "boolean" || !["OR", "AND"].includes(matchMode) ||
+        if (typeof enabled !== "boolean" || typeof allowMultiple !== "boolean" || !["OR", "AND"].includes(matchMode) ||
             !MODES.includes(defaultSelection)) {
             throw new Error("JellyDiscover returned unsupported selection behavior.");
         }
-        return { allowMultiple, matchMode, defaultSelection };
+        return { enabled, allowMultiple, matchMode, defaultSelection };
     }
 
     function initialSelection(modes, defaultSelection) {
@@ -443,7 +444,8 @@
             if (error.status !== 404) throw error;
             return {
                 modes: [...MODES],
-                allowMultiple: true,
+                enabled: true,
+                allowMultiple: false,
                 matchMode: "OR",
                 defaultSelection: "Title",
                 notice: "Server settings plugin is not installed (HTTP 404). Using default buttons."
@@ -675,7 +677,8 @@
         fields.after(results);
 
         let visibleModes = [];
-        let allowMultiple = true;
+        let enabled = false;
+        let allowMultiple = false;
         const idleMessage = () => allowMultiple ? "Select one or more filters." : "Choose one filter to search media.";
         let matchMode = "OR";
         let settingsReady = false;
@@ -693,7 +696,7 @@
         const hidden = new Set();
 
         function hideNative() {
-            if (!settingsReady || !visibleModes.length) return;
+            if (!settingsReady || !enabled || !visibleModes.length) return;
             for (const child of fields.parentElement.children) {
                 if (child !== fields && child !== results && !hidden.has(child)) {
                     child.classList.add("jd-native");
@@ -709,7 +712,9 @@
             card.dataset.id = movie.Id;
             card.dataset.type = movie.Type;
             card.dataset.serverid = client.serverId();
-            card.dataset.isfolder = "false";
+            card.dataset.mediatype = movie.MediaType || "";
+            card.dataset.isfolder = String(movie.IsFolder === true);
+            card.dataset.positionticks = String(movie.UserData?.PlaybackPositionTicks || 0);
             const box = element("div", "cardBox");
             const scalable = element("div", "cardScalable");
             const padder = element("div", `cardPadder cardPadder-${shape}`);
@@ -772,6 +777,7 @@
             moreButton.setAttribute("is", "paper-icon-button-light");
             moreButton.dataset.action = "menu";
             moreButton.title = "More";
+            moreButton.setAttribute("aria-label", `More options for ${movie.Name}`);
             moreButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover more_vert"));
             const hoverButtons = element("div", "cardOverlayButton-br flex");
             hoverButtons.append(playedButton, favoriteButton, moreButton);
@@ -852,9 +858,18 @@
                 container.dataset.mediaType = group.type;
                 container.setAttribute("aria-label", group.label);
                 const heading = element("h2", "jd-section-title", group.label);
-                const content = group.type === "Audio"
-                    ? element("div", "jd-song-list")
-                    : element("div", "itemsContainer vertical-wrap padded-left padded-right");
+                let content;
+                if (group.type === "Audio") {
+                    content = element("div", "jd-song-list");
+                } else {
+                    // Jellyfin registers shortcut handlers on this customized built-in element.
+                    const wrapper = element("div");
+                    wrapper.innerHTML = '<div is="emby-itemscontainer" data-multiselect="false" class="itemsContainer vertical-wrap padded-left padded-right"></div>';
+                    content = wrapper.firstElementChild;
+                    content.notifyRefreshNeeded = inForeground => {
+                        if (inForeground === true && content.isConnected) schedule(true);
+                    };
+                }
                 const moreContainer = element("div", "jd-load-more");
                 const moreButton = element("button", "jd-filter", "Load more");
                 moreButton.type = "button";
@@ -1037,7 +1052,7 @@
         }
 
         function schedule(immediate = false) {
-            if (!settingsReady || !visibleModes.length) return;
+            if (!settingsReady || !enabled || !visibleModes.length) return;
             clearTimeout(timer);
             if (controller) controller.abort();
             generation++;
@@ -1057,6 +1072,7 @@
                 const request = createRequest(window.ApiClient, window.fetch.bind(window), settingsController.signal);
                 const settings = await loadSettings(request);
                 if (settingsController.signal.aborted) return;
+                enabled = settings.enabled;
                 visibleModes = settings.modes;
                 allowMultiple = settings.allowMultiple;
                 matchMode = settings.matchMode;
@@ -1085,9 +1101,9 @@
                 settingsReady = true;
                 settingsNotice.textContent = settings.notice;
                 if (settings.notice) console.warn("[JellyDiscover]", settings.notice);
-                controls.hidden = !visibleModes.length;
-                results.hidden = !visibleModes.length;
-                if (!visibleModes.length) status.textContent = "";
+                controls.hidden = !enabled || !visibleModes.length;
+                results.hidden = !enabled || !visibleModes.length;
+                if (!enabled || !visibleModes.length) status.textContent = "";
                 hideNative();
                 schedule(true);
             } catch (error) {
@@ -1101,6 +1117,7 @@
 
         const onInput = event => {
             lastValue = input.value;
+            if (!settingsReady || !enabled || !visibleModes.length) return;
             if (!event.isComposing) {
                 schedule();
             } else {
@@ -1115,7 +1132,7 @@
         };
         const onCompositionEnd = () => schedule();
         const onKey = event => {
-            if (event.key === "Enter" && !event.isComposing) {
+            if (settingsReady && enabled && visibleModes.length && event.key === "Enter" && !event.isComposing) {
                 event.preventDefault();
                 schedule(true);
             }

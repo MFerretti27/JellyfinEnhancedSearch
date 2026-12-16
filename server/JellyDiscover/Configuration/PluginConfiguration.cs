@@ -4,8 +4,9 @@ namespace Jellyfin.Plugin.JellyDiscover.Configuration;
 
 public sealed class PluginConfiguration : BasePluginConfiguration
 {
+    public bool Enabled { get; set; } = true;
     public string[] VisibleFilters { get; set; } = ["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"];
-    public bool AllowMultipleSelection { get; set; } = true;
+    public bool AllowMultipleSelection { get; set; } = false;
     public string MatchMode { get; set; } = "OR";
     public string DefaultSelection { get; set; } = "Title";
 

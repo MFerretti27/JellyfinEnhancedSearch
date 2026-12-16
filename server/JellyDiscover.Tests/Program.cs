@@ -53,7 +53,12 @@ try
     Check(typeof(Plugin).Assembly.GetManifestResourceNames().Contains(settingsPage.EmbeddedResourcePath),
         "Dashboard settings link references an embedded page");
     Check(plugin.Configuration.VisibleFilters.SequenceEqual(["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"]), "Default filters");
-    Check(plugin.Configuration.AllowMultipleSelection && plugin.Configuration.MatchMode == "OR", "Existing configuration defaults to multiple OR");
+    Check(plugin.Configuration.Enabled && new SearchSettings().Enabled, "Plugin is enabled by default");
+    var legacySettings = (PluginConfiguration)new XmlSerializer(typeof(PluginConfiguration))
+        .Deserialize(new StringReader("<PluginConfiguration><AllowMultipleSelection>true</AllowMultipleSelection></PluginConfiguration>"))!;
+    Check(legacySettings.Enabled, "Existing configurations without Enabled remain enabled");
+    Check(!plugin.Configuration.AllowMultipleSelection && plugin.Configuration.MatchMode == "OR", "Configuration defaults to single selection");
+    Check(!new SearchSettings().AllowMultipleSelection, "Settings requests default to single selection");
     Check(plugin.Configuration.DefaultSelection == "Title", "Initial default selection is Title");
     Check(!PluginConfiguration.IsValid(["Title", "Title"]), "Duplicate filters rejected");
     Check(!PluginConfiguration.IsValid(["Unknown"]), "Unknown filters rejected");
@@ -99,6 +104,23 @@ try
     Check(read?.VisibleFilters?.SequenceEqual(["Director", "Tag", "Title"]) == true, "Endpoint exposes saved order");
     Check(read?.AllowMultipleSelection == false && read.MatchMode == "AND", "Endpoint exposes selection behavior");
     Check(read?.DefaultSelection == "Tag", "Endpoint exposes default selection");
+    using var disabled = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings
+    {
+        Enabled = false, VisibleFilters = ["Director", "Tag", "Title"],
+        AllowMultipleSelection = false, MatchMode = "AND", DefaultSelection = "Tag"
+    });
+    Check(disabled.StatusCode == HttpStatusCode.NoContent && !new Plugin(paths, serializer).Configuration.Enabled,
+        "Disabled state survives restart");
+    read = await client.GetFromJsonAsync<SearchSettings>("/JellyDiscover/Settings");
+    Check(read?.Enabled == false && read.MatchMode == "AND" && read.DefaultSelection == "Tag",
+        "Disabled settings retain search preferences");
+    using var multiple = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings
+    {
+        VisibleFilters = ["Title", "Actor"], AllowMultipleSelection = true
+    });
+    Check(multiple.StatusCode == HttpStatusCode.NoContent && new Plugin(paths, serializer).Configuration.AllowMultipleSelection,
+        "Explicitly enabled multiple selection survives restart");
+    Check(new Plugin(paths, serializer).Configuration.Enabled, "Plugin can be re-enabled");
     using var allHidden = await client.PutAsJsonAsync("/JellyDiscover/Settings", new SearchSettings { VisibleFilters = [] });
     Check(allHidden.StatusCode == HttpStatusCode.NoContent, "Administrator can hide every button");
     Check(new Plugin(paths, serializer).Configuration.VisibleFilters.Length == 0, "All-hidden settings survive restart");

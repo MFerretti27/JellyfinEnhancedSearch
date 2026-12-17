@@ -49,11 +49,10 @@ library.
 
 Once a release has been published, install it through the Jellyfin dashboard:
 
-1. Open **Dashboard > Plugins > Repositories** and add a repository named
-   **Jellyfin Enhanced Search** with this URL:
+1. Open **Dashboard > Plugins > Repositories** and add a repository with this URL:
 
-   ```text
-   https://github.com/MFerretti27/JellyfinEnhancedSearch/releases/latest/download/manifest.json
+    ```text
+   https://raw.githubusercontent.com/MFerretti27/JellyfinPluginManifest/main/manifest.json
    ```
 
 2. Open **Catalog**, find **Jellyfin Enhanced Search**, and install it.

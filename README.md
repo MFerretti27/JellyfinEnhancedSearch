@@ -62,22 +62,6 @@ Once a release has been published, install it through the Jellyfin dashboard:
 The manifest URL is available only after a release is published. If it is not
 available yet, use the manual installation below.
 
-### Manual installation
-
-1. Download the plugin archive from [Releases](https://github.com/MFerretti27/JellyfinEnhancedSearch/releases),
-   or [build it from source](#building-from-source).
-2. Stop Jellyfin. Copy **only** `Jellyfin.Plugin.JellyfinEnhancedSearch.dll` into
-   a plugin folder, for example:
-
-   ```text
-   /config/plugins/JellyfinEnhancedSearch_1.1.0.0/
-   ```
-
-   This is the usual location inside the official Docker container; other
-   installations use their configured plugins directory. Do not copy Jellyfin
-   dependency DLLs.
-3. Start Jellyfin, refresh Jellyfin Web, and open Search.
-
 ## Using search
 
 1. Open **Search** in Jellyfin Web.

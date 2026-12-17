@@ -85,7 +85,7 @@ export function createManifest({ repository, tag, archiveName, archiveBytes, pro
         guid: GUID,
         name: 'Jellyfin Enhanced Search',
         overview: 'Enhanced media search by title, genre, tag, actor and director.',
-        description: `Adds configurable search filters and grouped results to Jellyfin Web. The plugin automatically injects the web client. Report issues or recommend improvements on <a href="https://github.com/${repository}/issues">GitHub</a>. Other recommended plugins: <a href="https://github.com/MFerretti27/StudioHubs">StudioHubs</a>, <a href="https://github.com/MFerretti27/DailySpotlight">DailySpotlight</a>, and <a href="https://github.com/MFerretti27/HomeFusion">HomeFusion</a>.`,
+        description: `Adds configurable search filters and grouped results to Jellyfin Web. The plugin automatically injects the web client. Report issues or recommend improvements at https://github.com/${repository}/issues.`,
         owner: repository.split('/')[0],
         category: 'General',
         versions

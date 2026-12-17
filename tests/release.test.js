@@ -33,10 +33,8 @@ test("manifest contains matching GUID, version, ABI, download URL and archive ch
     assert.equal(plugin.guid, "8e50e629-69b9-4cd0-9917-6716e0d78ca5");
     assert.equal(plugin.name, "Jellyfin Enhanced Search");
     assert.match(plugin.description, /automatically injects/);
-    assert.match(plugin.description, /<a href="https:\/\/github\.com\/MFerretti27\/JellyfinEnhancedSearch\/issues">GitHub<\/a>/);
-    for (const name of ["StudioHubs", "DailySpotlight", "HomeFusion"]) {
-        assert.ok(plugin.description.includes(`<a href="https://github.com/MFerretti27/${name}">${name}</a>`));
-    }
+    assert.match(plugin.description, /Report issues or recommend improvements at https:\/\/github\.com\/MFerretti27\/JellyfinEnhancedSearch\/issues\./);
+    assert.doesNotMatch(plugin.description, /<a\b/);
     assert.deepEqual(plugin.versions[0], {
         version: "1.1.0.0",
         changelog: "Jellyfin Enhanced Search 1.1.0. [Release notes and installation instructions](https://github.com/MFerretti27/JellyfinEnhancedSearch/releases/tag/v1.1.0).",

@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES, MEDIA_TYPES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, matchedResultsStatus, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, searchMatchedEntities, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellyfinenhancedsearch.js");
+const { MODES, MEDIA_TYPES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, MatchedMediaGroups, matchedResultsStatus, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, searchMatchedEntities, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellyfinenhancedsearch.js");
 
 const movie = id => ({ Id: String(id), Name: `Movie ${id}`, Type: "Movie" });
 const page = (items, total = items.length) => ({ Items: items, TotalRecordCount: total });
@@ -44,6 +44,42 @@ test("matched entities sort by total media count and group under each media type
     assert.deepEqual(groups[0].matches[0].items, [movie(3)]);
     assert.deepEqual(groups[1].matches.map(match => match.name), ["Josh Brolin"]);
     assert.equal(groups[1].matches[0].count, 2);
+});
+
+test("incremental matched groups preserve ranking, counts, and section limits across pages", () => {
+    for (const rankByCount of [true, false]) {
+        const groups = new MatchedMediaGroups(rankByCount);
+        const accumulated = new Map();
+        const first = { id: "first", name: "Zed", imageTag: "portrait" };
+        const second = { id: "second", name: "Amy" };
+        const pages = [
+            [first, [movie(1), { Id: "show", Type: "Series" }]],
+            [second, Array.from({ length: 105 }, (_, index) => movie(index + 2))],
+            [first, Array.from({ length: 106 }, (_, index) => movie(index + 200))],
+            [first, [{ Id: "song", Type: "Audio" }]]
+        ];
+        for (const [entity, items] of pages) {
+            if (!accumulated.has(entity.id)) accumulated.set(entity.id, { ...entity, items: [] });
+            accumulated.get(entity.id).items.push(...items);
+            const changed = groups.add(entity, items);
+            if (entity === first && items[0].Type === "Audio") {
+                assert.deepEqual([...changed].map(group => group.type).sort(),
+                    rankByCount ? ["Audio", "Movie", "Series"] : ["Audio"]);
+            }
+            for (const expected of groupMatchedMedia([...accumulated.values()], rankByCount)) {
+                const actual = groups.groups.get(expected.type);
+                assert.equal(actual.total, expected.matches.reduce((sum, match) => sum + match.count, 0));
+                for (const limit of [1, 100, 200, 500]) {
+                    const expectedEntries = expected.matches.flatMap(match =>
+                        match.items.map(item => [match.id, match.count, item.Id])).slice(0, limit);
+                    const actualEntries = groups.visible(actual, limit).flatMap(({ match, items }) =>
+                        items.map(item => [match.id, match.count, item.Id]));
+                    assert.deepEqual(actualEntries, expectedEntries);
+                }
+            }
+        }
+        assert.equal(groups.groups.get("Series").matches[0].imageTag, "portrait");
+    }
 });
 
 test("concurrent searches preserve result order and respect the worker limit", async () => {

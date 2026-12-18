@@ -61,6 +61,70 @@
         return [...groups.values()].sort((first, second) => compareMediaTypes(first.type, second.type));
     }
 
+    class MatchedMediaGroups {
+        constructor(rankByCount = true) {
+            this.rankByCount = rankByCount;
+            this.entities = new Map();
+            this.groups = new Map();
+        }
+
+        add(entity, items) {
+            let state = this.entities.get(entity.id);
+            if (!state) {
+                state = { total: 0, order: this.entities.size, matches: new Map() };
+                this.entities.set(entity.id, state);
+            }
+            const changed = new Set();
+            for (const media of groupMedia(items)) {
+                let group = this.groups.get(media.type);
+                if (!group) {
+                    group = { type: media.type, label: media.label, matches: [], total: 0 };
+                    this.groups.set(media.type, group);
+                }
+                let match = state.matches.get(media.type);
+                if (!match) {
+                    match = { id: entity.id, name: entity.name, imageTag: entity.imageTag, items: [], count: 0, state };
+                    state.matches.set(media.type, match);
+                }
+                match.items.push(...media.items);
+                match.count += media.items.length;
+                group.total += media.items.length;
+                changed.add(group);
+            }
+            state.total += items.length;
+            if (this.rankByCount) {
+                for (const type of state.matches.keys()) changed.add(this.groups.get(type));
+            }
+            for (const group of changed) {
+                const match = state.matches.get(group.type);
+                const previous = group.matches.indexOf(match);
+                if (previous !== -1) group.matches.splice(previous, 1);
+                const compare = other => (this.rankByCount ? other.state.total - state.total : 0)
+                    || match.name.localeCompare(other.name) || state.order - other.state.order;
+                let low = 0;
+                let high = group.matches.length;
+                while (low < high) {
+                    const middle = (low + high) >>> 1;
+                    if (compare(group.matches[middle]) > 0) low = middle + 1;
+                    else high = middle;
+                }
+                group.matches.splice(low, 0, match);
+            }
+            return changed;
+        }
+
+        visible(group, limit) {
+            const visible = [];
+            for (const match of group.matches) {
+                if (limit <= 0) break;
+                const items = match.items.slice(0, limit);
+                visible.push({ match, items });
+                limit -= items.length;
+            }
+            return visible;
+        }
+    }
+
     function matchedResultsStatus(displayed, matchedCount, mode, term) {
         return `Showing ${displayed} media item${displayed === 1 ? "" : "s"} for ${matchedCount} ${mode.toLowerCase()}${matchedCount === 1 ? "" : "s"} matching "${term}".`;
     }
@@ -683,7 +747,7 @@
             : String(item.ProductionYear);
     }
 
-    const core = { MODES, MEDIA_TYPES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, matchedResultsStatus, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, searchMatchedEntities, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText };
+    const core = { MODES, MEDIA_TYPES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, MatchedMediaGroups, matchedResultsStatus, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, searchMatchedEntities, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText };
     if (typeof module === "object" && module.exports) {
         module.exports = core;
         return;
@@ -1009,7 +1073,8 @@
                     } else {
                         renderEntries(section, section.pages.more(), group.type, section.client);
                     }
-                    section.moreContainer.hidden = !section.pages.hasMore;
+                    section.moreContainer.hidden = section.matchedGroup
+                        ? section.pages.shown >= section.matchedGroup.total : !section.pages.hasMore;
                     if (updateStatus) updateStatus();
                 });
                 sections.set(group.type, section);
@@ -1054,20 +1119,16 @@
             }
         }
 
-        function syncMatchedMedia(matches, client, rankByCount, showCount, showPersonPortraits) {
-            for (const group of groupMatchedMedia(matches, rankByCount)) {
+        function syncMatchedMedia(groupsToUpdate, matchedGroups, client, showCount, showPersonPortraits) {
+            for (const group of groupsToUpdate) {
                 const section = sectionFor(group);
-                section.renderMatched = () => syncMatchedMedia(matches, client, rankByCount, showCount, showPersonPortraits);
+                section.matchedGroup = group;
+                section.renderMatched = () => syncMatchedMedia([group], matchedGroups, client, showCount, showPersonPortraits);
                 const previousShown = section.pages.shown;
-                section.pages.items = group.matches.flatMap(match => match.items.map(item => ({ item, match })));
-                const visible = section.pages.items.slice(0, section.pages.limit);
-                section.pages.shown = visible.length;
-                displayed += visible.length - previousShown;
-                const visibleGroups = new Map();
-                for (const entry of visible) {
-                    if (!visibleGroups.has(entry.match.id)) visibleGroups.set(entry.match.id, []);
-                    visibleGroups.get(entry.match.id).push(entry);
-                }
+                const visible = matchedGroups.visible(group, section.pages.limit);
+                section.pages.shown = Math.min(group.total, section.pages.limit);
+                displayed += section.pages.shown - previousShown;
+                const visibleGroups = new Map(visible.map(({ match, items }) => [match.id, { match, items }]));
                 for (const [id, subgroup] of section.subgroups) {
                     if (!visibleGroups.has(id)) {
                         subgroup.container.remove();
@@ -1075,8 +1136,7 @@
                     }
                 }
                 let position = 0;
-                for (const [id, entries] of visibleGroups) {
-                    const match = entries[0].match;
+                for (const [id, { match, items }] of visibleGroups) {
                     let subgroup = section.subgroups.get(id);
                     if (!subgroup) {
                         const container = element("div", "jd-match-group");
@@ -1087,28 +1147,27 @@
                             target.append(showPersonPortrait(match, client));
                         }
                         container.append(heading, target);
-                        subgroup = { container, heading, target, cards: new Map() };
+                        subgroup = { container, heading, target, cards: new Map(), visibleCount: 0 };
                         section.subgroups.set(id, subgroup);
                     }
-                    subgroup.heading.textContent = showCount ? `${match.name} (${match.count})` : match.name;
-                    const visibleIds = new Set(entries.map(entry => entry.item.Id));
-                    for (const [itemId, card] of subgroup.cards) {
-                        if (!visibleIds.has(itemId)) {
-                            card.remove();
-                            subgroup.cards.delete(itemId);
-                        }
+                    const title = showCount ? `${match.name} (${match.count})` : match.name;
+                    if (subgroup.heading.textContent !== title) subgroup.heading.textContent = title;
+                    for (let index = items.length; index < subgroup.visibleCount; index++) {
+                        const itemId = match.items[index].Id;
+                        subgroup.cards.get(itemId).remove();
+                        subgroup.cards.delete(itemId);
                     }
-                    for (const entry of entries) {
-                        if (!subgroup.cards.has(entry.item.Id)) {
-                            const card = group.type === "Audio" ? showSong(entry.item, client) : showMovie(entry.item, client);
-                            subgroup.cards.set(entry.item.Id, card);
-                            subgroup.target.append(card);
-                        }
+                    for (let index = subgroup.visibleCount; index < items.length; index++) {
+                        const item = items[index];
+                        const card = group.type === "Audio" ? showSong(item, client) : showMovie(item, client);
+                        subgroup.cards.set(item.Id, card);
+                        subgroup.target.append(card);
                     }
+                    subgroup.visibleCount = items.length;
                     const current = section.content.children[position++];
                     if (current !== subgroup.container) section.content.insertBefore(subgroup.container, current || null);
                 }
-                section.moreContainer.hidden = !section.pages.hasMore;
+                section.moreContainer.hidden = section.pages.shown >= group.total;
             }
         }
 
@@ -1121,10 +1180,10 @@
                 const entities = mode === "Genre" || mode === "Tag"
                     ? await resolveMatchedMetadataEntities(request, mode, term, parentId)
                     : await resolveMatchedEntities(request, mode, term, parentId);
-                const matches = new Map();
+                const matches = new MatchedMediaGroups(!hasNamedSubsections);
                 let complete = false;
                 updateStatus = () => {
-                    const matchedCount = matches.size;
+                    const matchedCount = matches.entities.size;
                     if (!complete) {
                         status.textContent = displayed
                             ? `Searching media... ${displayed} media item${displayed === 1 ? "" : "s"} shown so far.`
@@ -1136,9 +1195,8 @@
                         : `No media found for ${modeLabel()} "${term}".`;
                 };
                 await searchMatchedEntities(request, entities, parentId, (entity, items) => {
-                    if (!matches.has(entity.id)) matches.set(entity.id, { ...entity, items: [] });
-                    matches.get(entity.id).items.push(...items);
-                    syncMatchedMedia([...matches.values()], client, !hasNamedSubsections, !hasNamedSubsections,
+                    const changed = matches.add(entity, items);
+                    syncMatchedMedia(changed, matches, client, !hasNamedSubsections,
                         mode === "Actor" || mode === "Director" || mode === "Writer");
                     updateStatus();
                 }, () => id === generation, mediaTypeSelect.value);

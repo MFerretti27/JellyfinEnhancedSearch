@@ -13,6 +13,25 @@
                         <legend><h3 class="sectionTitle">General</h3></legend>
                         <p><label><input id="jellyfinEnhancedSearchEnabled" type="checkbox" checked disabled> Enable Jellyfin Enhanced Search</label></p>
                         <p>Save and refresh Jellyfin to apply this setting. When disabled, native search is used.</p>
+                        <p><label><input id="jellyfinEnhancedSearchShowMediaTypeFilter" type="checkbox" checked disabled> Show media type dropdown</label></p>
+                        <template id="jellyfinEnhancedSearchMediaTypeOptions">
+                            <option value="All">All</option>
+                            <option value="Movies">Movies</option>
+                            <option value="TV shows">TV shows</option>
+                            <option value="Music">Music</option>
+                            <option value="Books">Books</option>
+                            <option value="Audiobooks">Audiobooks</option>
+                            <option value="Other">Other</option>
+                        </template>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="jellyfinEnhancedSearchDefaultMediaType">Default media type</label>
+                            <div class="jellyfinenhancedsearch-select-wrap">
+                                <select is="emby-select" id="jellyfinEnhancedSearchDefaultMediaType" class="emby-select" disabled></select>
+                                <span class="jellyfinenhancedsearch-select-arrow" aria-hidden="true"></span>
+                            </div>
+                        </div>
+                        <p>When the dropdown is hidden, searches use All regardless of this setting.</p>
+                        <p>Studio, Collection, Artist, and Album already search for specific kinds of metadata. The media type dropdown narrows their results, so some selections may return no matches.</p>
                     </fieldset>
                     <fieldset id="jellyfinEnhancedSearchSettingsFields" disabled class="verticalSection verticalSection-extrabottompadding">
                         <legend><h3 class="sectionTitle">Search buttons</h3></legend>
@@ -29,6 +48,7 @@
                             <option value="Tag">Tag</option>
                             <option value="Actor">Actor</option>
                             <option value="Director">Director</option>
+                            <option value="Writer">Writer</option>
                             <option value="Studio">Studio</option>
                             <option value="Collection">Collection</option>
                             <option value="Artist">Artist</option>
@@ -37,7 +57,10 @@
                         </template>
                         <div class="selectContainer">
                             <label class="selectLabel" for="jellyfinEnhancedSearchDefaultSelection">Default selection</label>
-                            <select is="emby-select" id="jellyfinEnhancedSearchDefaultSelection" class="emby-select"></select>
+                            <div class="jellyfinenhancedsearch-select-wrap">
+                                <select is="emby-select" id="jellyfinEnhancedSearchDefaultSelection" class="emby-select"></select>
+                                <span class="jellyfinenhancedsearch-select-arrow" aria-hidden="true"></span>
+                            </div>
                         </div>
                         <p>The default filter is selected when Search opens. If it's hidden, the first visible filter is used instead.</p>
                         <p><label><input id="jellyfinEnhancedSearchAllowMultiple" type="checkbox"> Allow multiple filter selections</label></p>
@@ -48,7 +71,10 @@
                         <div id="jellyfinEnhancedSearchMatchModeContainer" hidden>
                             <div class="selectContainer">
                                 <label class="selectLabel" for="jellyfinEnhancedSearchMatchMode">Combine selected filters using</label>
-                                <select is="emby-select" id="jellyfinEnhancedSearchMatchMode" class="emby-select"></select>
+                                <div class="jellyfinenhancedsearch-select-wrap">
+                                    <select is="emby-select" id="jellyfinEnhancedSearchMatchMode" class="emby-select"></select>
+                                    <span class="jellyfinenhancedsearch-select-arrow" aria-hidden="true"></span>
+                                </div>
                             </div>
                             <p>For example, select Title and Actor and search for "Alien":</p>
                             <ul>
@@ -128,6 +154,28 @@
                     #jellyfinEnhancedSearchConfigurationPage .verticalSection { border: 1px solid rgba(255,255,255,.12); border-radius: .5em; padding: .5em 1.2em 1em; margin: 0 0 1.5em; }
                     #jellyfinEnhancedSearchConfigurationPage .verticalSection legend { padding: 0 .4em; }
                     #jellyfinEnhancedSearchConfigurationPage .verticalSection legend h3 { margin: 0; }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-select-wrap { position: relative; }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-select-wrap select {
+                        width: 100%;
+                        appearance: none;
+                        -webkit-appearance: none;
+                        background-image: none;
+                        padding-inline-end: 2.5em;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage .jellyfinenhancedsearch-select-arrow {
+                        position: absolute;
+                        inset-inline-end: 1em;
+                        top: 50%;
+                        width: .5em;
+                        height: .5em;
+                        border-inline-end: 2px solid currentColor;
+                        border-bottom: 2px solid currentColor;
+                        transform: translateY(-70%) rotate(45deg);
+                        pointer-events: none;
+                    }
+                    #jellyfinEnhancedSearchConfigurationPage select:disabled + .jellyfinenhancedsearch-select-arrow { opacity: .5; }
+                    #jellyfinEnhancedSearchSettingsStatus[data-state="success"] { color: #4caf50; }
+                    #jellyfinEnhancedSearchSettingsStatus[data-state="error"] { color: #f44336; }
                 </style>
                 <script>
             (function () {
@@ -140,6 +188,9 @@
                 const status = page.querySelector("#jellyfinEnhancedSearchSettingsStatus");
                 const save = page.querySelector("#jellyfinEnhancedSearchSave");
                 const enabled = page.querySelector("#jellyfinEnhancedSearchEnabled");
+                const showMediaTypeFilter = page.querySelector("#jellyfinEnhancedSearchShowMediaTypeFilter");
+                const defaultMediaType = page.querySelector("#jellyfinEnhancedSearchDefaultMediaType");
+                const mediaTypeTemplate = page.querySelector("#jellyfinEnhancedSearchMediaTypeOptions");
                 const allowMultiple = page.querySelector("#jellyfinEnhancedSearchAllowMultiple");
                 const matchMode = page.querySelector("#jellyfinEnhancedSearchMatchMode");
                 const matchModeContainer = page.querySelector("#jellyfinEnhancedSearchMatchModeContainer");
@@ -148,6 +199,8 @@
                 const matchTemplate = page.querySelector("#jellyfinEnhancedSearchMatchOptions");
                 defaultSelection.append(defaultTemplate.content.cloneNode(true));
                 matchMode.append(matchTemplate.content.cloneNode(true));
+                defaultMediaType.append(mediaTypeTemplate.content.cloneNode(true));
+                const mediaTypes = ["All", "Movies", "TV shows", "Music", "Books", "Audiobooks", "Other"];
                 function updateMatchModeVisibility() {
                     matchModeContainer.hidden = !allowMultiple.checked;
                     matchMode.disabled = !allowMultiple.checked;
@@ -156,13 +209,21 @@
                 function updateEnabledState() {
                     fields.disabled = !enabled.checked;
                     behaviorFields.disabled = !enabled.checked;
+                    showMediaTypeFilter.disabled = !enabled.checked;
+                    defaultMediaType.disabled = !enabled.checked || !showMediaTypeFilter.checked;
                 }
                 enabled.addEventListener("change", updateEnabledState);
-                const allowed = ["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"];
+                showMediaTypeFilter.addEventListener("change", updateEnabledState);
+                const allowed = ["Title", "Genre", "Tag", "Actor", "Director", "Writer", "Studio", "Collection", "Artist", "Album", "Language"];
                 let configuration;
                 let controller;
                 let generation = 0;
                 let drag;
+
+                function setStatus(message, state = "") {
+                    status.textContent = message;
+                    status.dataset.state = state;
+                }
 
                 async function request(method, body, signal) {
                     const client = window.ApiClient;
@@ -218,7 +279,7 @@
 
                 function announceOrder(row) {
                     const position = [...rows.children].indexOf(row) + 1;
-                    status.textContent = `${row.dataset.filter} moved to position ${position} of ${rows.children.length}. Save to apply to everyone.`;
+                    setStatus(`${row.dataset.filter} moved to position ${position} of ${rows.children.length}. Save to apply to everyone.`);
                 }
 
                 function clearDrag(restoreOrder = false) {
@@ -234,7 +295,7 @@
                         event.preventDefault();
                         event.stopPropagation();
                         clearDrag(true);
-                        status.textContent = "Reorder cancelled. No order changes were made.";
+                        setStatus("Reorder cancelled. No order changes were made.");
                     }
                 });
 
@@ -287,7 +348,7 @@
                             event.stopPropagation();
                             const sibling = event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling;
                             if (!sibling) {
-                                status.textContent = `${name} is already ${event.key === "ArrowUp" ? "first" : "last"}.`;
+                                setStatus(`${name} is already ${event.key === "ArrowUp" ? "first" : "last"}.`);
                                 return;
                             }
                             if (event.key === "ArrowUp") rows.insertBefore(row, sibling);
@@ -324,25 +385,31 @@
                     fields.disabled = true;
                     behaviorFields.disabled = true;
                     enabled.disabled = true;
+                    showMediaTypeFilter.disabled = true;
+                    defaultMediaType.disabled = true;
                     save.disabled = true;
                     configuration = undefined;
-                    status.textContent = "Loading server settings...";
+                    setStatus("Loading server settings...");
                     try {
                         const settings = await request("GET", undefined, controller.signal);
                         if (id !== generation) return;
                         const visible = settings.VisibleFilters;
                         const isEnabled = settings.Enabled ?? true;
+                        const showMediaType = settings.ShowMediaTypeFilter === undefined ? true : settings.ShowMediaTypeFilter;
+                        const initialMediaType = settings.DefaultMediaType === undefined ? "All" : settings.DefaultMediaType;
                         const multiple = settings.AllowMultipleSelection ?? false;
                         const matching = settings.MatchMode ?? "OR";
                         const initialSelection = settings.DefaultSelection ?? "Title";
                         if (!Array.isArray(visible) || visible.some(name => !allowed.includes(name)) ||
-                            new Set(visible).size !== visible.length || typeof isEnabled !== "boolean" || typeof multiple !== "boolean" ||
-                            !["OR", "AND"].includes(matching) || !allowed.includes(initialSelection)) {
+                            new Set(visible).size !== visible.length || typeof isEnabled !== "boolean" || typeof showMediaType !== "boolean" || typeof multiple !== "boolean" ||
+                            !["OR", "AND"].includes(matching) || !allowed.includes(initialSelection) || !mediaTypes.includes(initialMediaType)) {
                             throw new Error("Server returned unsupported filter settings.");
                         }
                         configuration = settings;
                         render(visible);
                         enabled.checked = isEnabled;
+                        showMediaTypeFilter.checked = showMediaType;
+                        defaultMediaType.value = initialMediaType;
                         allowMultiple.checked = multiple;
                         matchMode.value = matching;
                         updateMatchModeVisibility();
@@ -350,14 +417,17 @@
                         enabled.disabled = false;
                         updateEnabledState();
                         save.disabled = false;
-                        status.textContent = "Settings apply to all users after reopening Search or refreshing Jellyfin.";
+                        setStatus("Settings apply to all users after reopening Search or refreshing Jellyfin.");
                     } catch (error) {
                         if (id !== generation || error.name === "AbortError") return;
-                        status.textContent = `${error.message} Reopen this settings page to retry loading.`;
+                        setStatus(`${error.message} Reopen this settings page to retry loading.`, "error");
                         console.error("[Jellyfin Enhanced Search] Settings load failed.", error);
                     }
                 }
 
+                form.addEventListener("change", () => {
+                    if (configuration && !save.disabled) setStatus("Unsaved changes. Save to apply to everyone.");
+                });
                 form.addEventListener("submit", async event => {
                     event.preventDefault();
                     if (!configuration || save.disabled) return;
@@ -369,11 +439,15 @@
                     fields.disabled = true;
                     behaviorFields.disabled = true;
                     enabled.disabled = true;
+                    showMediaTypeFilter.disabled = true;
+                    defaultMediaType.disabled = true;
                     save.disabled = true;
-                    status.textContent = "Saving server settings...";
+                    setStatus("Saving server settings...");
                     try {
                         const settings = {
                             Enabled: enabled.checked,
+                            ShowMediaTypeFilter: showMediaTypeFilter.checked,
+                            DefaultMediaType: defaultMediaType.value,
                             VisibleFilters: visible,
                             AllowMultipleSelection: allowMultiple.checked,
                             MatchMode: matchMode.value,
@@ -382,10 +456,10 @@
                         await request("PUT", settings, controller.signal);
                         if (id !== generation) return;
                         configuration = settings;
-                        status.textContent = "Saved for all users. Reopen Search or refresh Jellyfin to see the changes.";
+                        setStatus("Saved for all users. Reopen Search or refresh Jellyfin to see the changes.", "success");
                     } catch (error) {
                         if (id !== generation || error.name === "AbortError") return;
-                        status.textContent = error.message;
+                        setStatus(`Saving failed: ${error.message}`, "error");
                         console.error("[Jellyfin Enhanced Search] Settings save failed.", error);
                     } finally {
                         if (id === generation) {
@@ -401,6 +475,8 @@
                     generation++;
                     fields.disabled = true;
                     behaviorFields.disabled = true;
+                    showMediaTypeFilter.disabled = true;
+                    defaultMediaType.disabled = true;
                     save.disabled = true;
                     if (controller) controller.abort();
                 });

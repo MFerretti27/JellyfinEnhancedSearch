@@ -25,7 +25,7 @@
 ## What does it do?
 
 Jellyfin Enhanced Search adds filter buttons below the search box in classic
-Jellyfin Web. Search by **Title, Genre, Tag, Actor, Director, Studio,
+Jellyfin Web. Search by **Title, Genre, Tag, Actor, Director, Writer, Studio,
 Collection, Artist, Album,** or **Language**, using metadata already in your
 library.
 
@@ -67,11 +67,16 @@ available yet, use the manual installation below.
 1. Open **Search** in Jellyfin Web.
 2. Enter a search term and choose a filter, such as **Title**, **Genre**, or
    **Actor**. By default, one filter is selected at a time.
-3. Browse the results by media type. Each section initially displays up to
+3. Optionally select a media type from the dropdown, which defaults to **All**.
+   Movies, TV shows (including seasons and episodes), music (including artists,
+   albums, songs and music videos), books, and audiobooks can be selected.
+   **Other** includes remaining media types such as photos and playlists.
+4. Browse the results by media type. Each section initially displays up to
    **100 items**; select **Load more** in that section to show 100 more.
 
-The display limit does not limit the data fetched from the server: searches
-currently retrieve all matches to preserve grouping and ordering.
+Results appear as pages arrive while the remaining matches load in the
+background. Group ordering and counts may change until loading finishes. The
+display limit does not limit the data fetched from the server.
 
 ### Combining filters
 
@@ -98,6 +103,7 @@ OR/AND setting.
 | Tag | Partial tag names. |
 | Actor | Partial person names credited as Actor or GuestStar. |
 | Director | Partial person names credited as Director. |
+| Writer | Partial person names credited as Writer. |
 | Studio | Partial studio names. |
 | Collection | Partial collection names. |
 | Artist | Partial music artist names. |
@@ -120,11 +126,15 @@ Settings apply server-wide.
 | Enable Jellyfin Enhanced Search | On | Turns the extension on or off. |
 | Search buttons | All visible | Show or hide filters and drag their handles to reorder them. |
 | Default selection | Title | Selects the initial filter; if hidden, the first visible filter is used. |
+| Show media type dropdown | On | Show or hide the media type dropdown on the search page. |
+| Default media type | All | Selects the initial media type. When the dropdown is hidden, searches use All. |
 | Allow multiple filter selections | Off | Allows more than one filter to be selected. |
 | Combine selected filters | OR | When multiple selection is enabled, match any selected field with OR or every field with AND. |
 
 Click **Save**, then reopen Search or refresh Jellyfin Web. Refresh after
 changing the enable setting. Hiding every filter also restores native search.
+Existing installations can enable the new Writer button in **Search buttons**;
+their saved filter choices are preserved.
 Reordering is available by mouse, touch, or the Up/Down keys on a focused
 handle.
 
@@ -150,9 +160,9 @@ existing metadata; it does not fetch new metadata.
 ### Why is a search taking a while?
 
 The more items in your media server, the longer searching may take. **Language**
-searches can take especially long. Broad searches, especially **AND** searches,
-can also require multiple requests and retrieve all matches before displaying
-results. Jellyfin's own search may also make background requests. The **Load
+searches can take especially long. Some searches must first resolve matching
+metadata; **AND** searches may also need to collect matches before displaying
+verified results. Jellyfin's own search may also make background requests. The **Load
 more** buttons limit displayed items, not the number fetched.
 
 ### How do I return to normal search?

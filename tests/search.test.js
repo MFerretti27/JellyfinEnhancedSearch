@@ -2,10 +2,19 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellyfinenhancedsearch.js");
+const { MODES, MEDIA_TYPES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, matchedResultsStatus, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, searchMatchedEntities, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText } = require("../web/jellyfinenhancedsearch.js");
 
 const movie = id => ({ Id: String(id), Name: `Movie ${id}`, Type: "Movie" });
 const page = (items, total = items.length) => ({ Items: items, TotalRecordCount: total });
+
+test("matched results status uses clear singular and plural labels", () => {
+    assert.equal(matchedResultsStatus(1, 1, "Writer", "Dan"),
+        'Showing 1 media item for 1 writer matching "Dan".');
+    assert.equal(matchedResultsStatus(5, 2, "Actor", "Sam"),
+        'Showing 5 media items for 2 actors matching "Sam".');
+    assert.equal(matchedResultsStatus(1, 2, "Genre", "Action"),
+        'Showing 1 media item for 2 genres matching "Action".');
+});
 
 test("media sections group by type in stable order and preserve item order", () => {
     const items = ["Episode", "Book", "Movie", "MusicAlbum", "Series", "Movie", "Photo", "AudioBook"]
@@ -84,6 +93,7 @@ test("matched entity lookup returns named, deduplicated entities and mode-specif
     const cases = [
         ["Actor", "Persons", "Actor,GuestStar", { PersonIds: "entity-1", PersonTypes: "Actor,GuestStar" }],
         ["Director", "Persons", "Director", { PersonIds: "entity-1", PersonTypes: "Director" }],
+        ["Writer", "Persons", "Writer", { PersonIds: "entity-1", PersonTypes: "Writer" }],
         ["Studio", "Studios", undefined, { StudioIds: "entity-1" }],
         ["Album", "Items", undefined, { AlbumIds: "entity-1" }]
     ];
@@ -101,8 +111,8 @@ test("matched entity lookup returns named, deduplicated entities and mode-specif
     }
 });
 
-test("Actor and Director lookups retain primary image tags for subsection portraits", async () => {
-    for (const mode of ["Actor", "Director"]) {
+test("person lookups retain primary image tags for subsection portraits", async () => {
+    for (const mode of ["Actor", "Director", "Writer"]) {
         const entities = await resolveMatchedEntities(async (path, params) => {
             assert.equal(path, "Persons");
             assert.equal(params.EnableImages, true);
@@ -155,11 +165,12 @@ test("settings use authenticated endpoint; only a missing companion plugin uses 
         assert.equal(path, "JellyfinEnhancedSearch/Settings");
         assert.deepEqual(params, {});
         return { VisibleFilters: ["Actor", "Genre"] };
-    }), { modes: ["Actor", "Genre"], enabled: true, allowMultiple: false, matchMode: "OR", defaultSelection: "Title", notice: "" });
+    }), { modes: ["Actor", "Genre"], enabled: true, allowMultiple: false, matchMode: "OR", defaultSelection: "Title", showMediaTypeFilter: true, defaultMediaType: "All", notice: "" });
     const missing = await loadSettings(async () => { throw Object.assign(new Error("missing"), { status: 404 }); });
     assert.deepEqual(missing.modes, MODES);
     assert.equal(missing.allowMultiple, false);
     assert.equal(missing.enabled, true);
+    assert.equal(missing.defaultMediaType, "All");
     assert.match(missing.notice, /HTTP 404/);
     for (const status of [401, 403, 500]) {
         await assert.rejects(loadSettings(async () => { throw Object.assign(new Error(`HTTP ${status}`), { status }); }),
@@ -169,15 +180,65 @@ test("settings use authenticated endpoint; only a missing companion plugin uses 
 });
 
 test("selection behavior defaults to single selection and validates explicit options", () => {
-    assert.deepEqual(selectionBehavior({}), { enabled: true, allowMultiple: false, matchMode: "OR", defaultSelection: "Title" });
+    assert.deepEqual(selectionBehavior({}), { enabled: true, allowMultiple: false, matchMode: "OR", defaultSelection: "Title", showMediaTypeFilter: true, defaultMediaType: "All" });
     assert.deepEqual(selectionBehavior({ AllowMultipleSelection: true }),
-        { enabled: true, allowMultiple: true, matchMode: "OR", defaultSelection: "Title" });
+        { enabled: true, allowMultiple: true, matchMode: "OR", defaultSelection: "Title", showMediaTypeFilter: true, defaultMediaType: "All" });
     assert.deepEqual(selectionBehavior({ AllowMultipleSelection: false, MatchMode: "AND" }),
-        { enabled: true, allowMultiple: false, matchMode: "AND", defaultSelection: "Title" });
+        { enabled: true, allowMultiple: false, matchMode: "AND", defaultSelection: "Title", showMediaTypeFilter: true, defaultMediaType: "All" });
+    assert.equal(selectionBehavior({ ShowMediaTypeFilter: false }).showMediaTypeFilter, false);
+    for (const mediaType of MEDIA_TYPES.keys()) {
+        assert.equal(selectionBehavior({ DefaultMediaType: mediaType }).defaultMediaType, mediaType);
+    }
     assert.equal(selectionBehavior({ Enabled: false }).enabled, false);
     assert.throws(() => selectionBehavior({ Enabled: "false" }), /unsupported/);
     assert.throws(() => selectionBehavior({ AllowMultipleSelection: "yes" }), /unsupported/);
     assert.throws(() => selectionBehavior({ MatchMode: "XOR" }), /unsupported/);
+    assert.throws(() => selectionBehavior({ ShowMediaTypeFilter: "yes" }), /unsupported/);
+    assert.throws(() => selectionBehavior({ ShowMediaTypeFilter: null }), /unsupported/);
+    for (const value of [null, "movies", "", 0]) {
+        assert.throws(() => selectionBehavior({ DefaultMediaType: value }), /unsupported/);
+    }
+});
+
+test("media type selection scopes searches and Other includes uncategorized types", async () => {
+    const types = ["Movie", "Series", "Season", "Episode", "MusicArtist", "MusicAlbum",
+        "Audio", "MusicVideo", "Book", "AudioBook", "Photo", "Video", "Playlist", "NewType"];
+    const items = types.map((Type, index) => ({ ...movie(index), Type }));
+    for (const [category, expectedTypes] of MEDIA_TYPES) {
+        let received;
+        const search = new MovieSearch(async (_path, params) => {
+            received = params;
+            return page(items);
+        }, [{ SearchTerm: "movie" }], "library", category);
+        const found = await search.next();
+        const expected = category === "All" ? types : category === "Other"
+            ? ["Photo", "Video", "Playlist", "NewType"] : expectedTypes;
+        assert.deepEqual(found.map(item => item.Type).sort(), [...expected].sort());
+        assert.equal(received.ParentId, "library");
+        if (category !== "All" && category !== "Other") {
+            assert.equal(received.IncludeItemTypes, expectedTypes.join(","));
+        } else {
+            assert.equal(received.IncludeItemTypes, undefined);
+        }
+        if (category === "Other") assert.ok(received.ExcludeItemTypes.split(",").includes("Movie"));
+    }
+    assert.throws(() => new MovieSearch(() => {}, [], undefined, "invalid"), /Unknown media type/);
+});
+
+test("media type applies to both AND searches and matched entities", async () => {
+    const items = [{ ...movie(1), Type: "Movie" }, { ...movie(2), Type: "Episode" }];
+    const calls = [];
+    const request = async (_path, params) => {
+        calls.push(params);
+        return page(items);
+    };
+    const search = new AndMovieSearch(request, [[{ SearchTerm: "a" }], [{ Tags: "a" }]], undefined, "TV shows");
+    assert.deepEqual((await search.next()).map(item => item.Type), ["Episode"]);
+    assert.ok(calls.every(params => params.IncludeItemTypes === "Series,Season,Episode"));
+    const published = [];
+    await searchMatchedEntities(request, [{ id: "x", filters: [{ Tags: "a" }] }],
+        undefined, (_entity, results) => published.push(...results), () => true, "Movies");
+    assert.deepEqual(published.map(item => item.Type), ["Movie"]);
 });
 
 test("Studio, Collection, Artist, Album and Language resolve to filtered media", async () => {
@@ -488,6 +549,15 @@ test("Songs are represented as list rows with artist album and duration", () => 
     assert.doesNotMatch(source, /jd-poster|jd-title/);
 });
 
+test("search activity indicator follows busy state and respects reduced motion", () => {
+    const source = require("node:fs").readFileSync("web/jellyfinenhancedsearch.js", "utf8");
+    assert.match(source, /\.jd-results\[aria-busy="true"\] \.jd-search-status::before/);
+    assert.match(source, /animation: jd-spin \.8s linear infinite/);
+    assert.match(source, /prefers-reduced-motion: reduce/);
+    assert.match(source, /jd-search-status::before \{ animation: none; \}/);
+    assert.match(source, /Boolean\(input\.value\.trim\(\) && selectedModes\.size\)/);
+});
+
 test("media cards include Jellyfin-native play, watched and favorite controls", () => {
     const source = require("node:fs").readFileSync("web/jellyfinenhancedsearch.js", "utf8");
     assert.match(source, /playButton\.dataset\.action = "resume"/);
@@ -677,7 +747,7 @@ test("empty or invalid selections fail explicitly without making requests", asyn
 });
 
 test("all five modes are available and Title uses movie search rather than metadata filters", async () => {
-    assert.deepEqual(MODES, ["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"]);
+    assert.deepEqual(MODES, ["Title", "Genre", "Tag", "Actor", "Director", "Writer", "Studio", "Collection", "Artist", "Album", "Language"]);
     const filters = await resolveFilters(() => assert.fail("unexpected lookup"), "Title", " Alien ");
     assert.deepEqual(filters, [{ SearchTerm: "Alien" }]);
     const calls = [];
@@ -711,7 +781,7 @@ for (const [mode, key] of [["Genre", "Genres"], ["Tag", "Tags"]]) {
     });
 }
 
-for (const [mode, role] of [["Actor", "Actor,GuestStar"], ["Director", "Director"]]) {
+for (const [mode, role] of [["Actor", "Actor,GuestStar"], ["Director", "Director"], ["Writer", "Writer"]]) {
     test(`${mode} looks up every person page and restricts the credit role again on movies`, async () => {
         const calls = [];
         const request = async (path, params) => {
@@ -753,6 +823,57 @@ test("pagination supports draining more than 60 media items completely", async (
     assert.deepEqual(starts, [0, 60, 120]);
 });
 
+test("matched searches publish pages before subsequent pages finish", async () => {
+    const all = Array.from({ length: 125 }, (_, index) => movie(index));
+    let release;
+    let secondPageStarted;
+    const waiting = new Promise(resolve => { release = resolve; });
+    const secondPage = new Promise(resolve => { secondPageStarted = resolve; });
+    const published = [];
+    const entity = { id: "one", filters: [{ Tags: "one" }] };
+    const task = searchMatchedEntities(async (_path, params) => {
+        if (params.StartIndex === 60) {
+            secondPageStarted();
+            await waiting;
+        }
+        return page(all.slice(params.StartIndex, params.StartIndex + params.Limit), all.length);
+    }, [entity], undefined, (match, items) => published.push([match.id, items.length]), () => true);
+    await secondPage;
+    assert.deepEqual(published, [["one", 60]]);
+    release();
+    await task;
+    assert.deepEqual(published, [["one", 60], ["one", 60], ["one", 5]]);
+});
+
+test("matched searches do not publish stale or late results after cancellation or failure", async () => {
+    for (const fail of [false, true]) {
+        let release;
+        let slowStarted;
+        const waiting = new Promise(resolve => { release = resolve; });
+        const started = new Promise(resolve => { slowStarted = resolve; });
+        const published = [];
+        let current = true;
+        const task = searchMatchedEntities(async (_path, params) => {
+            if (params.Tags === "slow") {
+                slowStarted();
+                await waiting;
+                return page([movie(1)]);
+            }
+            await started;
+            throw new Error("search failed");
+        }, [{ id: "slow", filters: [{ Tags: "slow" }] },
+            ...(fail ? [{ id: "bad", filters: [{ Tags: "bad" }] }] : [])],
+        undefined, (entity, items) => published.push([entity, items]), () => current);
+        await started;
+        if (fail) await assert.rejects(task, /search failed/);
+        else current = false;
+        release();
+        if (!fail) await task;
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(published, []);
+    }
+});
+
 test("metadata groups are deduplicated, including duplicate-only pages", async () => {
     const all = Array.from({ length: 65 }, (_, index) => movie(index));
     const search = new MovieSearch(async (_path, params) =>
@@ -787,6 +908,14 @@ test("Actor includes GuestStar, rejects unrelated credits and fails on unavailab
     const missingCredits = new MovieSearch(async () => page([movie(1)]),
         [{ PersonIds: "actor", PersonTypes: "Actor" }]);
     await assert.rejects(missingCredits.next(), /role verification/);
+});
+
+test("Writer search verifies writer credits and rejects other roles", async () => {
+    const search = new MovieSearch(async () => page([
+        { ...movie(1), People: [{ Id: "person", Type: "Writer" }] },
+        { ...movie(2), People: [{ Id: "person", Type: "Actor" }] }
+    ]), [{ PersonIds: "person", PersonTypes: "Writer" }]);
+    assert.deepEqual((await search.next()).map(item => item.Id), ["1"]);
 });
 
 test("large person/filter lists are URL-sized and do not drop values", () => {

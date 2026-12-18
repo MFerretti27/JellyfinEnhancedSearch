@@ -35,6 +35,7 @@ test("manifest contains matching GUID, version, ABI, download URL and archive ch
     assert.match(plugin.description, /automatically injects/);
     assert.match(plugin.description, /Report issues or recommend improvements at https:\/\/github\.com\/MFerretti27\/JellyfinEnhancedSearch\/issues\./);
     assert.doesNotMatch(plugin.description, /<a\b/);
+    assert.equal(plugin.imageUrl, "https://raw.githubusercontent.com/MFerretti27/JellyfinEnhancedSearch/main/assets/jellyfinenhancedsearch.svg");
     assert.deepEqual(plugin.versions[0], {
         version: "1.1.0.0",
         changelog: "Jellyfin Enhanced Search 1.1.0. [Release notes and installation instructions](https://github.com/MFerretti27/JellyfinEnhancedSearch/releases/tag/v1.1.0).",

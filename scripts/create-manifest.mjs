@@ -88,6 +88,7 @@ export function createManifest({ repository, tag, archiveName, archiveBytes, pro
         description: `Adds configurable search filters and grouped results to Jellyfin Web. The plugin automatically injects the web client. Report issues or recommend improvements at https://github.com/${repository}/issues.`,
         owner: repository.split('/')[0],
         category: 'General',
+        imageUrl: `https://raw.githubusercontent.com/${repository}/main/assets/jellyfinenhancedsearch.svg`,
         versions
     }];
 }

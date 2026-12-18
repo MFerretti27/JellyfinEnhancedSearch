@@ -3,3 +3,4 @@
 artifacts/
 test-files/
 .DS_Store
+.vscode/

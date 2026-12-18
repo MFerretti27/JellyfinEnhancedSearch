@@ -493,8 +493,8 @@ test("media cards include Jellyfin-native play, watched and favorite controls", 
     assert.match(source, /playButton\.dataset\.action = "resume"/);
     assert.match(source, /setAttribute\("is", "emby-playstatebutton"\)/);
     assert.match(source, /setAttribute\("is", "emby-ratingbutton"\)/);
-    assert.match(source, /document\.createElement\("button", \{ is: "emby-playstatebutton" \}\)/);
-    assert.match(source, /document\.createElement\("button", \{ is: "emby-ratingbutton" \}\)/);
+    assert.match(source, /<button is="emby-playstatebutton"><\/button><button is="emby-ratingbutton"><\/button>/);
+    assert.doesNotMatch(source, /document\.createElement\("button", \{/);
     assert.match(source, /dataset\.played = String\(Boolean\(userData\.Played\)\)/);
     assert.match(source, /dataset\.isfavorite = String\(Boolean\(userData\.IsFavorite\)\)/);
     assert.match(source, /cardOverlayFab-primary/);

@@ -10,6 +10,10 @@ public sealed class SearchSettings
 {
     [JsonPropertyName("Enabled")]
     public bool Enabled { get; set; } = true;
+    [JsonPropertyName("ShowMediaTypeFilter")]
+    public bool ShowMediaTypeFilter { get; set; } = true;
+    [JsonPropertyName("DefaultMediaType")]
+    public string DefaultMediaType { get; set; } = "All";
     [JsonPropertyName("VisibleFilters")]
     public string[]? VisibleFilters { get; set; }
     [JsonPropertyName("AllowMultipleSelection")]
@@ -39,6 +43,8 @@ public sealed class SettingsController : ControllerBase
         return new SearchSettings
         {
             Enabled = configuration.Enabled,
+            ShowMediaTypeFilter = configuration.ShowMediaTypeFilter,
+            DefaultMediaType = configuration.DefaultMediaType,
             VisibleFilters = configuration.VisibleFilters.ToArray(),
             AllowMultipleSelection = configuration.AllowMultipleSelection,
             MatchMode = configuration.MatchMode,
@@ -74,9 +80,10 @@ public sealed class SettingsController : ControllerBase
     public IActionResult UpdateSettings([FromBody] SearchSettings settings)
     {
         if (!PluginConfiguration.IsValid(settings.VisibleFilters) || settings.MatchMode is not ("OR" or "AND")
-            || !PluginConfiguration.IsSupportedFilter(settings.DefaultSelection))
+            || !PluginConfiguration.IsSupportedFilter(settings.DefaultSelection)
+            || !PluginConfiguration.IsSupportedMediaType(settings.DefaultMediaType))
         {
-            return BadRequest("VisibleFilters must contain unique supported names in display order, MatchMode must be OR or AND, and DefaultSelection must be a supported filter.");
+            return BadRequest("VisibleFilters must contain unique supported names in display order, MatchMode must be OR or AND, DefaultSelection must be a supported filter, and DefaultMediaType must be a supported media type.");
         }
 
         var plugin = Plugin.Instance;
@@ -88,6 +95,8 @@ public sealed class SettingsController : ControllerBase
         plugin.UpdateConfiguration(new PluginConfiguration
         {
             Enabled = settings.Enabled,
+            ShowMediaTypeFilter = settings.ShowMediaTypeFilter,
+            DefaultMediaType = settings.DefaultMediaType,
             VisibleFilters = settings.VisibleFilters!.ToArray(),
             AllowMultipleSelection = settings.AllowMultipleSelection,
             MatchMode = settings.MatchMode,

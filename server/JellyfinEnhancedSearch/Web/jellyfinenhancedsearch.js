@@ -1,7 +1,13 @@
 (function () {
     "use strict";
 
-    const MODES = ["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"];
+    const MODES = ["Title", "Genre", "Tag", "Actor", "Director", "Writer", "Studio", "Collection", "Artist", "Album", "Language"];
+    const MEDIA_TYPES = new Map([
+        ["All", []], ["Movies", ["Movie"]], ["TV shows", ["Series", "Season", "Episode"]],
+        ["Music", ["MusicArtist", "MusicAlbum", "Audio", "MusicVideo"]],
+        ["Books", ["Book"]], ["Audiobooks", ["AudioBook"]], ["Other", []]
+    ]);
+    const CATEGORIZED_TYPES = [...MEDIA_TYPES.values()].flat();
     const PAGE_SIZE = 60;
     const SECTION_PAGE_SIZE = 100;
     const MAX_CONCURRENT_SEARCHES = 4;
@@ -53,6 +59,74 @@
             }
         }
         return [...groups.values()].sort((first, second) => compareMediaTypes(first.type, second.type));
+    }
+
+    class MatchedMediaGroups {
+        constructor(rankByCount = true) {
+            this.rankByCount = rankByCount;
+            this.entities = new Map();
+            this.groups = new Map();
+        }
+
+        add(entity, items) {
+            let state = this.entities.get(entity.id);
+            if (!state) {
+                state = { total: 0, order: this.entities.size, matches: new Map() };
+                this.entities.set(entity.id, state);
+            }
+            const changed = new Set();
+            for (const media of groupMedia(items)) {
+                let group = this.groups.get(media.type);
+                if (!group) {
+                    group = { type: media.type, label: media.label, matches: [], total: 0 };
+                    this.groups.set(media.type, group);
+                }
+                let match = state.matches.get(media.type);
+                if (!match) {
+                    match = { id: entity.id, name: entity.name, imageTag: entity.imageTag, items: [], count: 0, state };
+                    state.matches.set(media.type, match);
+                }
+                match.items.push(...media.items);
+                match.count += media.items.length;
+                group.total += media.items.length;
+                changed.add(group);
+            }
+            state.total += items.length;
+            if (this.rankByCount) {
+                for (const type of state.matches.keys()) changed.add(this.groups.get(type));
+            }
+            for (const group of changed) {
+                const match = state.matches.get(group.type);
+                const previous = group.matches.indexOf(match);
+                if (previous !== -1) group.matches.splice(previous, 1);
+                const compare = other => (this.rankByCount ? other.state.total - state.total : 0)
+                    || match.name.localeCompare(other.name) || state.order - other.state.order;
+                let low = 0;
+                let high = group.matches.length;
+                while (low < high) {
+                    const middle = (low + high) >>> 1;
+                    if (compare(group.matches[middle]) > 0) low = middle + 1;
+                    else high = middle;
+                }
+                group.matches.splice(low, 0, match);
+            }
+            return changed;
+        }
+
+        visible(group, limit) {
+            const visible = [];
+            for (const match of group.matches) {
+                if (limit <= 0) break;
+                const items = match.items.slice(0, limit);
+                visible.push({ match, items });
+                limit -= items.length;
+            }
+            return visible;
+        }
+    }
+
+    function matchedResultsStatus(displayed, matchedCount, mode, term) {
+        return `Showing ${displayed} media item${displayed === 1 ? "" : "s"} for ${matchedCount} ${mode.toLowerCase()}${matchedCount === 1 ? "" : "s"} matching "${term}".`;
     }
 
     class SectionPages {
@@ -192,12 +266,12 @@
     ]);
 
     async function resolveMatchedEntities(request, mode, term, parentId) {
-        if (!["Album", "Actor", "Director", "Studio"].includes(mode)) {
+        if (!["Album", "Actor", "Director", "Writer", "Studio"].includes(mode)) {
             throw new Error("This filter does not support matched-entity sections.");
         }
         if (!term.trim()) throw new Error("Enter a search term.");
         const scope = parentId ? { ParentId: parentId } : {};
-        const personTypes = mode === "Actor" ? "Actor,GuestStar" : "Director";
+        const personTypes = mode === "Actor" ? "Actor,GuestStar" : mode;
         const path = mode === "Studio" ? "Studios" : mode === "Album" ? "Items" : "Persons";
         const params = mode === "Studio"
             ? { ...scope, SearchTerm: term.trim(), EnableImages: false }
@@ -222,7 +296,7 @@
                 matches.push({
                     id: entity.Id,
                     name: entity.Name,
-                    ...((mode === "Actor" || mode === "Director") &&
+                    ...((mode === "Actor" || mode === "Director" || mode === "Writer") &&
                         typeof entity.ImageTags?.Primary === "string"
                         ? { imageTag: entity.ImageTags.Primary }
                         : {}),
@@ -445,8 +519,8 @@
             }
             return splitValues(ids, ",").map(value => ({ Ids: value }));
         }
-        const personTypes = mode === "Actor" ? "Actor,GuestStar" : "Director";
-        // Apply the credit role again on media: a director may also have acting credits.
+        const personTypes = mode === "Actor" ? "Actor,GuestStar" : mode;
+        // Verify the requested credit role because people can have multiple roles.
         const matches = await resolveMatchedEntities(request, mode, term, parentId);
         return splitValues(matches.map(match => match.id), ",").map(value => ({ PersonIds: value, PersonTypes: personTypes }));
     }
@@ -465,11 +539,13 @@
         const allowMultiple = settings.AllowMultipleSelection ?? false;
         const matchMode = settings.MatchMode ?? "OR";
         const defaultSelection = settings.DefaultSelection ?? "Title";
+        const showMediaTypeFilter = settings.ShowMediaTypeFilter === undefined ? true : settings.ShowMediaTypeFilter;
+        const defaultMediaType = settings.DefaultMediaType === undefined ? "All" : settings.DefaultMediaType;
         if (typeof enabled !== "boolean" || typeof allowMultiple !== "boolean" || !["OR", "AND"].includes(matchMode) ||
-            !MODES.includes(defaultSelection)) {
+            !MODES.includes(defaultSelection) || typeof showMediaTypeFilter !== "boolean" || !MEDIA_TYPES.has(defaultMediaType)) {
             throw new Error("Jellyfin Enhanced Search returned unsupported selection behavior.");
         }
-        return { enabled, allowMultiple, matchMode, defaultSelection };
+        return { enabled, allowMultiple, matchMode, defaultSelection, showMediaTypeFilter, defaultMediaType };
     }
 
     function initialSelection(modes, defaultSelection) {
@@ -489,6 +565,8 @@
                 allowMultiple: false,
                 matchMode: "OR",
                 defaultSelection: "Title",
+                showMediaTypeFilter: true,
+                defaultMediaType: "All",
                 notice: "Server settings plugin is not installed (HTTP 404). Using default buttons."
             };
         }
@@ -515,10 +593,12 @@
     }
 
     class MovieSearch {
-        constructor(request, filters, parentId) {
+        constructor(request, filters, parentId, mediaType = "All") {
+            if (!MEDIA_TYPES.has(mediaType)) throw new Error("Unknown media type.");
             this.request = request;
             this.filters = filters;
             this.parentId = parentId;
+            this.mediaType = mediaType;
             this.groupIndex = 0;
             this.startIndex = 0;
             this.seen = new Set();
@@ -540,7 +620,10 @@
                     ...requestFilter,
                     ...(CollectionItemIds ? { Ids: CollectionItemIds } : {}),
                     Fields: filter.PersonIds ? "People,PrimaryImageAspectRatio" : "PrimaryImageAspectRatio",
-                    ExcludeItemTypes: "Folder,CollectionFolder,UserRootFolder,UserView,Person,Genre,MusicGenre,Studio",
+                    ...(this.mediaType !== "All" && this.mediaType !== "Other"
+                        ? { IncludeItemTypes: MEDIA_TYPES.get(this.mediaType).join(",") } : {}),
+                    ExcludeItemTypes: ["Folder", "CollectionFolder", "UserRootFolder", "UserView", "Person", "Genre", "MusicGenre", "Studio",
+                        ...(this.mediaType === "Other" ? CATEGORIZED_TYPES : [])].join(","),
                     Recursive: true,
                     SortBy: "SortName", SortOrder: "Ascending",
                     StartIndex: this.startIndex, Limit: PAGE_SIZE - movies.length,
@@ -552,6 +635,8 @@
                         !movie.Id || typeof movie.Name !== "string") {
                         throw new Error("Jellyfin returned an unsupported media result.");
                     }
+                    if (this.mediaType === "Other" ? CATEGORIZED_TYPES.includes(movie.Type) :
+                        this.mediaType !== "All" && !MEDIA_TYPES.get(this.mediaType).includes(movie.Type)) continue;
                     if (collectionIds && !collectionIds.has(movie.Id)) continue;
                     if (filter.PersonIds) {
                         if (!Array.isArray(movie.People)) {
@@ -583,8 +668,8 @@
     }
 
     class AndMovieSearch {
-        constructor(request, groups, parentId) {
-            this.searches = groups.map(filters => new MovieSearch(request, filters, parentId));
+        constructor(request, groups, parentId, mediaType = "All") {
+            this.searches = groups.map(filters => new MovieSearch(request, filters, parentId, mediaType));
             this.done = !groups.length || groups.some(filters => !filters.length);
             this.matches = undefined;
         }
@@ -629,6 +714,23 @@
         }
     }
 
+    async function searchMatchedEntities(request, entities, parentId, onPage, isCurrent, mediaType = "All") {
+        let failed = false;
+        try {
+            await mapConcurrent(entities, MAX_CONCURRENT_SEARCHES, async entity => {
+                const search = new MovieSearch(request, entity.filters, parentId, mediaType);
+                while (!failed && isCurrent() && search.hasMore) {
+                    const items = await search.next();
+                    if (failed || !isCurrent()) return;
+                    if (items.length) onPage(entity, items);
+                }
+            });
+        } catch (error) {
+            failed = true;
+            throw error;
+        }
+    }
+
     function mediaCardShape(item) {
         const ratio = item.PrimaryImageAspectRatio;
         if (Number.isFinite(ratio)) {
@@ -645,7 +747,7 @@
             : String(item.ProductionYear);
     }
 
-    const core = { MODES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText };
+    const core = { MODES, MEDIA_TYPES, resolveFilters, resolveSelections, resolveSelectionGroups, resolveMatchedEntities, resolveMatchedMetadata, resolveMatchedMetadataEntities, groupMatchedMedia, MatchedMediaGroups, matchedResultsStatus, mapConcurrent, SectionPages, MovieSearch, AndMovieSearch, searchMatchedEntities, createRequest, splitValues, validateSettings, loadSettings, selectionBehavior, initialSelection, groupMedia, mediaCardShape, cardYearText };
     if (typeof module === "object" && module.exports) {
         module.exports = core;
         return;
@@ -657,7 +759,17 @@
     style.textContent = `
         .jd-native { display: none !important; }
         .jd-controls { max-width: 60em; margin: .9em auto 0; }
-        .jd-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; }
+        .jd-control-row { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .5em; }
+        .jd-buttons { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: center; gap: .5em; }
+        .jd-media-type-wrap { display: inline-grid; position: relative; font: inherit; }
+        .jd-media-type-wrap[hidden] { display: none; }
+        .jd-media-type-width { visibility: hidden; white-space: pre; padding: .5em 1.5em .5em .5em; }
+        .jd-media-type-wrap::after { content: ""; position: absolute; right: .5em; top: 50%;
+            border: .3em solid transparent; border-top-color: currentColor; transform: translateY(-20%); pointer-events: none; }
+        .jd-media-type { position: absolute; inset: 0; width: 100%; color: inherit; background: transparent;
+            border: 0; appearance: none; padding: .5em 1.5em .5em .5em; font: inherit; cursor: pointer; }
+        .jd-media-type option { color: #eee; background: #303030; }
+        .jd-media-type:focus-visible { outline: 3px solid #00a4dc; outline-offset: 3px; }
         .jd-filter { border: 1px solid currentColor; border-radius: 1.5em; padding: .5em 1em;
             color: inherit; background: transparent; cursor: pointer; font: inherit; }
         .jd-filter[aria-pressed="true"] { background: #006f91; color: white; border-color: #006f91; }
@@ -665,6 +777,15 @@
         .jd-results a:focus-visible { outline: 3px solid #00a4dc !important; outline-offset: 3px; }
         .jd-help { font-size: .9em; margin: .8em 0; text-align: center; }
         .jd-results { padding-top: 1em; padding-bottom: 5em; }
+        .jd-results[aria-busy="true"] .jd-search-status::before {
+            content: ""; display: inline-block; width: .9em; height: .9em; margin-right: .55em;
+            border: .15em solid currentColor; border-right-color: transparent; border-radius: 50%;
+            vertical-align: -.15em; animation: jd-spin .8s linear infinite;
+        }
+        @keyframes jd-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) {
+            .jd-results[aria-busy="true"] .jd-search-status::before { animation: none; }
+        }
         .jd-media-section { margin-top: 1.5em; }
         .jd-section-title { text-align: left; margin: 0 0 .8em; }
         .jd-match-group { width: 100%; }
@@ -705,16 +826,30 @@
         const buttons = element("div", "jd-buttons");
         buttons.setAttribute("role", "group");
         buttons.setAttribute("aria-label", "Search media by");
+        const controlRow = element("div", "jd-control-row");
+        const mediaTypeWrap = element("span", "jd-media-type-wrap");
+        const mediaTypeWidth = element("span", "jd-media-type-width", "All");
+        mediaTypeWidth.setAttribute("aria-hidden", "true");
+        const mediaTypeSelect = element("select", "jd-media-type");
+        mediaTypeSelect.setAttribute("aria-label", "Media type");
+        for (const name of MEDIA_TYPES.keys()) {
+            const option = element("option", "", name);
+            option.value = name;
+            mediaTypeSelect.append(option);
+        }
+        mediaTypeWrap.hidden = true;
+        mediaTypeWrap.append(mediaTypeWidth, mediaTypeSelect);
+        controlRow.append(mediaTypeWrap, buttons);
         const settingsNotice = element("p", "jd-help");
         const retrySettings = element("button", "jd-filter", "Retry loading settings");
         retrySettings.type = "button";
         retrySettings.hidden = true;
-        controls.append(buttons, settingsNotice, retrySettings);
+        controls.append(controlRow, settingsNotice, retrySettings);
         fields.append(controls);
 
         const results = element("section", "jd-results padded-left padded-right");
         results.setAttribute("aria-label", "Jellyfin Enhanced Search media results");
-        const status = element("p", "jd-help");
+        const status = element("p", "jd-help jd-search-status");
         status.setAttribute("role", "status");
         status.setAttribute("aria-live", "polite");
         const groups = element("div", "jd-groups");
@@ -932,8 +1067,14 @@
                 groups.insertBefore(container, next || null);
                 section = { content, moreContainer, pages: new SectionPages(), subgroups: new Map() };
                 moreButton.addEventListener("click", () => {
-                    renderEntries(section, section.pages.more(), group.type, section.client);
-                    section.moreContainer.hidden = !section.pages.hasMore;
+                    if (section.renderMatched) {
+                        section.pages.limit += SECTION_PAGE_SIZE;
+                        section.renderMatched();
+                    } else {
+                        renderEntries(section, section.pages.more(), group.type, section.client);
+                    }
+                    section.moreContainer.hidden = section.matchedGroup
+                        ? section.pages.shown >= section.matchedGroup.total : !section.pages.hasMore;
                     if (updateStatus) updateStatus();
                 });
                 sections.set(group.type, section);
@@ -978,13 +1119,55 @@
             }
         }
 
-        function appendMatchedMedia(matches, client, rankByCount = true, showCount = true, showPersonPortraits = false) {
-            for (const group of groupMatchedMedia(matches, rankByCount)) {
+        function syncMatchedMedia(groupsToUpdate, matchedGroups, client, showCount, showPersonPortraits) {
+            for (const group of groupsToUpdate) {
                 const section = sectionFor(group);
-                for (const match of group.matches) {
-                    enqueue(section, match.items.map(item => ({ item, match, showCount, showPersonPortraits })),
-                        group.type, client);
+                section.matchedGroup = group;
+                section.renderMatched = () => syncMatchedMedia([group], matchedGroups, client, showCount, showPersonPortraits);
+                const previousShown = section.pages.shown;
+                const visible = matchedGroups.visible(group, section.pages.limit);
+                section.pages.shown = Math.min(group.total, section.pages.limit);
+                displayed += section.pages.shown - previousShown;
+                const visibleGroups = new Map(visible.map(({ match, items }) => [match.id, { match, items }]));
+                for (const [id, subgroup] of section.subgroups) {
+                    if (!visibleGroups.has(id)) {
+                        subgroup.container.remove();
+                        section.subgroups.delete(id);
+                    }
                 }
+                let position = 0;
+                for (const [id, { match, items }] of visibleGroups) {
+                    let subgroup = section.subgroups.get(id);
+                    if (!subgroup) {
+                        const container = element("div", "jd-match-group");
+                        const heading = element("h3", "jd-match-title");
+                        const target = group.type === "Audio" ? element("div", "jd-song-list")
+                            : element("div", "itemsContainer vertical-wrap padded-left padded-right");
+                        if (showPersonPortraits && group.type !== "Audio") {
+                            target.append(showPersonPortrait(match, client));
+                        }
+                        container.append(heading, target);
+                        subgroup = { container, heading, target, cards: new Map(), visibleCount: 0 };
+                        section.subgroups.set(id, subgroup);
+                    }
+                    const title = showCount ? `${match.name} (${match.count})` : match.name;
+                    if (subgroup.heading.textContent !== title) subgroup.heading.textContent = title;
+                    for (let index = items.length; index < subgroup.visibleCount; index++) {
+                        const itemId = match.items[index].Id;
+                        subgroup.cards.get(itemId).remove();
+                        subgroup.cards.delete(itemId);
+                    }
+                    for (let index = subgroup.visibleCount; index < items.length; index++) {
+                        const item = items[index];
+                        const card = group.type === "Audio" ? showSong(item, client) : showMovie(item, client);
+                        subgroup.cards.set(item.Id, card);
+                        subgroup.target.append(card);
+                    }
+                    subgroup.visibleCount = items.length;
+                    const current = section.content.children[position++];
+                    if (current !== subgroup.container) section.content.insertBefore(subgroup.container, current || null);
+                }
+                section.moreContainer.hidden = section.pages.shown >= group.total;
             }
         }
 
@@ -997,29 +1180,32 @@
                 const entities = mode === "Genre" || mode === "Tag"
                     ? await resolveMatchedMetadataEntities(request, mode, term, parentId)
                     : await resolveMatchedEntities(request, mode, term, parentId);
-                const matches = await mapConcurrent(entities, MAX_CONCURRENT_SEARCHES, async entity => {
-                    if (id !== generation) return;
-                    const entitySearch = new MovieSearch(request, entity.filters, parentId);
-                    const items = [];
-                    while (entitySearch.hasMore) {
-                        items.push(...await entitySearch.next());
-                        if (id !== generation) return;
-                    }
-                    return items.length ? { ...entity, items } : undefined;
-                });
-                if (id !== generation) return;
-                const matchedEntities = matches.filter(Boolean);
-                appendMatchedMedia(matchedEntities, client, !hasNamedSubsections, !hasNamedSubsections,
-                    mode === "Actor" || mode === "Director");
-                const matchedCount = matchedEntities.length;
+                const matches = new MatchedMediaGroups(!hasNamedSubsections);
+                let complete = false;
                 updateStatus = () => {
+                    const matchedCount = matches.entities.size;
+                    if (!complete) {
+                        status.textContent = displayed
+                            ? `Searching media... ${displayed} media item${displayed === 1 ? "" : "s"} shown so far.`
+                            : "Searching media...";
+                        return;
+                    }
                     status.textContent = displayed
-                        ? `${displayed} media item${displayed === 1 ? "" : "s"} shown across ${matchedCount} matching ${hasNamedSubsections ? `${mode.toLocaleLowerCase()}${matchedCount === 1 ? "" : "s"}` : modeLabel()} for "${term}".`
+                        ? matchedResultsStatus(displayed, matchedCount, mode, term)
                         : `No media found for ${modeLabel()} "${term}".`;
                 };
+                await searchMatchedEntities(request, entities, parentId, (entity, items) => {
+                    const changed = matches.add(entity, items);
+                    syncMatchedMedia(changed, matches, client, !hasNamedSubsections,
+                        mode === "Actor" || mode === "Director" || mode === "Writer");
+                    updateStatus();
+                }, () => id === generation, mediaTypeSelect.value);
+                if (id !== generation) return;
+                complete = true;
                 updateStatus();
             } catch (error) {
                 if (id !== generation || error.name === "AbortError") return;
+                updateStatus = undefined;
                 status.textContent = `Jellyfin Enhanced Search: ${error.message} Change the search or choose a filter to retry.`;
                 console.error("[Jellyfin Enhanced Search] Media search failed.", error);
             } finally {
@@ -1031,21 +1217,32 @@
             results.setAttribute("aria-busy", "true");
             status.textContent = "Searching media...";
             clearResults();
+            const term = input.value.trim();
+            let complete = false;
+            updateStatus = () => {
+                if (!complete) {
+                    status.textContent = displayed
+                        ? `Searching media... ${displayed} media item${displayed === 1 ? "" : "s"} shown so far.`
+                        : "Searching media...";
+                    return;
+                }
+                status.textContent = displayed
+                    ? `${displayed} media item${displayed === 1 ? "" : "s"} shown for ${modeLabel()} "${term}".`
+                    : `No media found for ${modeLabel()} "${term}".`;
+            };
             try {
                 while (search.hasMore) {
                     const movies = await search.next();
                     if (id !== generation) return;
                     appendMedia(movies, client);
+                    updateStatus();
                 }
                 if (id !== generation) return;
-                updateStatus = () => {
-                    status.textContent = displayed
-                        ? `${displayed} media item${displayed === 1 ? "" : "s"} shown for ${modeLabel()} "${input.value.trim()}".`
-                        : `No media found for ${modeLabel()} "${input.value.trim()}".`;
-                };
+                complete = true;
                 updateStatus();
             } catch (error) {
                 if (id !== generation || error.name === "AbortError") return;
+                updateStatus = undefined;
                 status.textContent = `Jellyfin Enhanced Search: ${error.message} Change the search or choose a filter to retry.`;
                 console.error("[Jellyfin Enhanced Search] Media search failed.", error);
             } finally {
@@ -1078,15 +1275,15 @@
                 }
                 const request = createRequest(client, window.fetch.bind(window), controller.signal);
                 const selectedMode = [...selectedModes][0];
-                if (selectedModes.size === 1 && ["Album", "Actor", "Director", "Studio", "Genre", "Tag"].includes(selectedMode)) {
+                if (selectedModes.size === 1 && ["Album", "Actor", "Director", "Writer", "Studio", "Genre", "Tag"].includes(selectedMode)) {
                     await loadMatchedAll(id, client, request, selectedMode, term, currentScope());
                     return;
                 }
                 const groups = await resolveSelectionGroups(request, [...selectedModes], term, currentScope(), visibleModes);
                 if (id !== generation) return;
                 search = matchMode === "AND" && groups.length > 1
-                    ? new AndMovieSearch(request, groups, currentScope())
-                    : new MovieSearch(request, groups.flat(), currentScope());
+                    ? new AndMovieSearch(request, groups, currentScope(), mediaTypeSelect.value)
+                    : new MovieSearch(request, groups.flat(), currentScope(), mediaTypeSelect.value);
                 await loadAll(id, client);
             } catch (error) {
                 if (id !== generation || error.name === "AbortError") return;
@@ -1105,8 +1302,9 @@
             search = undefined;
             displayed = 0;
             clearResults();
-            results.setAttribute("aria-busy", "true");
-            status.textContent = input.value.trim() ? "Searching media..." : idleMessage();
+            const searching = Boolean(input.value.trim() && selectedModes.size);
+            results.setAttribute("aria-busy", String(searching));
+            status.textContent = searching ? "Searching media..." : input.value.trim() ? "" : idleMessage();
             timer = setTimeout(() => run(id), immediate ? 0 : 350);
         }
 
@@ -1121,6 +1319,9 @@
                 visibleModes = settings.modes;
                 allowMultiple = settings.allowMultiple;
                 matchMode = settings.matchMode;
+                mediaTypeWrap.hidden = !settings.showMediaTypeFilter;
+                mediaTypeSelect.value = settings.showMediaTypeFilter ? settings.defaultMediaType : "All";
+                mediaTypeWidth.textContent = mediaTypeSelect.value;
                 selectedModes.clear();
                 if (visibleModes.length) {
                     selectedModes.add(initialSelection(visibleModes, settings.defaultSelection));
@@ -1159,6 +1360,10 @@
             }
         }
         retrySettings.addEventListener("click", initializeSettings);
+        mediaTypeSelect.addEventListener("change", () => {
+            mediaTypeWidth.textContent = mediaTypeSelect.value;
+            schedule(true);
+        });
 
         const onInput = event => {
             lastValue = input.value;

@@ -73,11 +73,17 @@ try
         "Renamed plugin retains its legacy configuration filename");
     Check(typeof(Plugin).Assembly.GetManifestResourceNames().Contains(settingsPage.EmbeddedResourcePath),
         "Dashboard settings link references an embedded page");
-    Check(plugin.Configuration.VisibleFilters.SequenceEqual(["Title", "Genre", "Tag", "Actor", "Director", "Studio", "Collection", "Artist", "Album", "Language"]), "Default filters");
+    Check(plugin.Configuration.VisibleFilters.SequenceEqual(["Title", "Genre", "Tag", "Actor", "Director", "Writer", "Studio", "Collection", "Artist", "Album", "Language"]), "Default filters");
     Check(plugin.Configuration.Enabled && new SearchSettings().Enabled, "Plugin is enabled by default");
+    Check(plugin.Configuration.ShowMediaTypeFilter && new SearchSettings().ShowMediaTypeFilter,
+        "Media type dropdown is shown by default");
+    Check(plugin.Configuration.DefaultMediaType == "All" && new SearchSettings().DefaultMediaType == "All",
+        "Default media type is All");
     var legacySettings = (PluginConfiguration)new XmlSerializer(typeof(PluginConfiguration))
         .Deserialize(new StringReader("<PluginConfiguration><AllowMultipleSelection>true</AllowMultipleSelection></PluginConfiguration>"))!;
     Check(legacySettings.Enabled, "Existing configurations without Enabled remain enabled");
+    Check(legacySettings.ShowMediaTypeFilter, "Existing configurations without media type setting show the dropdown");
+    Check(legacySettings.DefaultMediaType == "All", "Existing configurations default to All media types");
     Check(!plugin.Configuration.AllowMultipleSelection && plugin.Configuration.MatchMode == "OR", "Configuration defaults to single selection");
     Check(!new SearchSettings().AllowMultipleSelection, "Settings requests default to single selection");
     Check(plugin.Configuration.DefaultSelection == "Title", "Initial default selection is Title");
@@ -124,7 +130,8 @@ try
     Check(legacyAnonymous.StatusCode == HttpStatusCode.Unauthorized, "Legacy settings also require authentication");
     client.DefaultRequestHeaders.Add("X-Fixture-Role", "Reader");
     var read = await client.GetFromJsonAsync<SearchSettings>("/JellyfinEnhancedSearch/Settings");
-    Check(read?.VisibleFilters?.Length == 10, "Ordinary users can read search settings");
+    Check(read?.VisibleFilters?.Length == 11, "Ordinary users can read search settings");
+    Check(read?.ShowMediaTypeFilter == true, "Settings expose the default media type dropdown visibility");
     var legacyRead = await client.GetFromJsonAsync<SearchSettings>("/JellyDiscover/Settings");
     Check(legacyRead?.VisibleFilters?.SequenceEqual(read!.VisibleFilters!) == true, "Legacy settings endpoint remains available");
     using var legacyProbe = await client.GetAsync("/JellyDiscover/AuthProbe");
@@ -141,6 +148,11 @@ try
     using var adminSave = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = ["Actor"] });
     Check(adminSave.StatusCode == HttpStatusCode.NoContent
         && Plugin.Instance!.Configuration.VisibleFilters.SequenceEqual(["Actor"]), "Administrators can update settings through the current endpoint");
+    using var writerSave = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings",
+        new SearchSettings { VisibleFilters = ["Writer", "Title"], DefaultSelection = "Writer" });
+    Check(writerSave.StatusCode == HttpStatusCode.NoContent
+        && new Plugin(paths, serializer).Configuration.VisibleFilters.SequenceEqual(["Writer", "Title"])
+        && Plugin.Instance!.Configuration.DefaultSelection == "Writer", "Writer visibility and default selection persist");
     foreach (var invalid in new string[]?[] { null, ["Title", "Title"], ["Unknown"] })
     {
         using var response = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = invalid });
@@ -152,9 +164,26 @@ try
     using var invalidDefault = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings",
         new SearchSettings { VisibleFilters = ["Title"], DefaultSelection = "Unknown" });
     Check(invalidDefault.StatusCode == HttpStatusCode.BadRequest, "Invalid default selection rejected");
+    foreach (var invalid in new string?[] { null, "movies", "", "Unknown" })
+    {
+        using var response = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings",
+            new SearchSettings { VisibleFilters = ["Title"], DefaultMediaType = invalid! });
+        Check(response.StatusCode == HttpStatusCode.BadRequest, "Invalid default media type rejected");
+    }
+    foreach (var mediaType in new[] { "All", "Movies", "TV shows", "Music", "Books", "Audiobooks", "Other" })
+    {
+        Check(PluginConfiguration.IsSupportedMediaType(mediaType), "Supported default media type accepted");
+    }
+    foreach (var invalid in new[] { "null", "\"false\"", "0" })
+    {
+        using var content = new StringContent($"{{\"VisibleFilters\":[\"Title\"],\"ShowMediaTypeFilter\":{invalid}}}", Encoding.UTF8, "application/json");
+        using var response = await client.PutAsync("/JellyfinEnhancedSearch/Settings", content);
+        Check(response.StatusCode == HttpStatusCode.BadRequest, "Invalid media type dropdown visibility rejected");
+    }
     using var saved = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings
     {
-        VisibleFilters = ["Director", "Tag", "Title"], AllowMultipleSelection = false, MatchMode = "AND", DefaultSelection = "Tag"
+        VisibleFilters = ["Director", "Tag", "Title"], AllowMultipleSelection = false, MatchMode = "AND", DefaultSelection = "Tag",
+        ShowMediaTypeFilter = false, DefaultMediaType = "Movies"
     });
     Check(saved.StatusCode == HttpStatusCode.NoContent, "Admin update succeeds");
     Check(File.Exists(plugin.ConfigurationFilePath), "Configuration is persisted to disk");
@@ -162,10 +191,21 @@ try
     Check(restarted.Configuration.VisibleFilters.SequenceEqual(["Director", "Tag", "Title"]), "Order and visibility survive plugin restart");
     Check(!restarted.Configuration.AllowMultipleSelection && restarted.Configuration.MatchMode == "AND", "Selection behavior survives restart");
     Check(restarted.Configuration.DefaultSelection == "Tag", "Default selection survives restart");
+    Check(!restarted.Configuration.ShowMediaTypeFilter, "Hidden media type dropdown survives restart");
+    Check(restarted.Configuration.DefaultMediaType == "Movies", "Default media type survives restart while hidden");
     read = await client.GetFromJsonAsync<SearchSettings>("/JellyfinEnhancedSearch/Settings");
     Check(read?.VisibleFilters?.SequenceEqual(["Director", "Tag", "Title"]) == true, "Endpoint exposes saved order");
     Check(read?.AllowMultipleSelection == false && read.MatchMode == "AND", "Endpoint exposes selection behavior");
     Check(read?.DefaultSelection == "Tag", "Endpoint exposes default selection");
+    Check(read?.ShowMediaTypeFilter == false, "Endpoint exposes hidden media type dropdown");
+    Check(read?.DefaultMediaType == "Movies", "Endpoint exposes default media type");
+    legacyRead = await client.GetFromJsonAsync<SearchSettings>("/JellyDiscover/Settings");
+    Check(legacyRead?.ShowMediaTypeFilter == false, "Legacy endpoint exposes hidden media type dropdown");
+    using var legacyPayload = new StringContent("{\"VisibleFilters\":[\"Title\"]}", Encoding.UTF8, "application/json");
+    using var legacyPayloadSave = await client.PutAsync("/JellyDiscover/Settings", legacyPayload);
+    Check(legacyPayloadSave.StatusCode == HttpStatusCode.NoContent && Plugin.Instance!.Configuration.ShowMediaTypeFilter
+        && Plugin.Instance.Configuration.DefaultMediaType == "All",
+        "Older settings requests default to showing all media types");
     using var disabled = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings
     {
         Enabled = false, VisibleFilters = ["Director", "Tag", "Title"],
@@ -183,6 +223,7 @@ try
     Check(multiple.StatusCode == HttpStatusCode.NoContent && new Plugin(paths, serializer).Configuration.AllowMultipleSelection,
         "Explicitly enabled multiple selection survives restart");
     Check(new Plugin(paths, serializer).Configuration.Enabled, "Plugin can be re-enabled");
+    Check(new Plugin(paths, serializer).Configuration.ShowMediaTypeFilter, "Media type dropdown can be shown again");
     using var allHidden = await client.PutAsJsonAsync("/JellyfinEnhancedSearch/Settings", new SearchSettings { VisibleFilters = [] });
     Check(allHidden.StatusCode == HttpStatusCode.NoContent, "Administrator can hide every button");
     Check(new Plugin(paths, serializer).Configuration.VisibleFilters.Length == 0, "All-hidden settings survive restart");

@@ -6,7 +6,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const path = require("node:path");
 const vm = require("node:vm");
-const { resolveFilters, MovieSearch } = require("../web/jellyfinenhancedsearch.js");
+const { resolveFilters, MovieSearch, AndMovieSearch } = require("../web/jellyfinenhancedsearch.js");
 
 test("fixture serves relationship-filtered media", async t => {
     const child = spawn(process.execPath, [path.join(__dirname, "fixtures/server.js")], {
@@ -60,7 +60,7 @@ test("fixture serves relationship-filtered media", async t => {
         };
         const requestSettings = vm.runInNewContext(`(${html.slice(start, end).trim()})`, { window: { ApiClient: client } });
         const signal = new AbortController().signal;
-        const settings = { Enabled: true, VisibleFilters: ["Actor", "Title"], AllowMultipleSelection: false, MatchMode: "OR", DefaultSelection: "Actor" };
+        const settings = { Enabled: true, VisibleFilters: ["Actor", "Title"], AllowMultipleSelection: false, MatchMode: "OR", DefaultSelection: "Actor", DefaultMediaType: "Movies" };
         await requestSettings("PUT", settings, signal);
         assert.equal(calls[0].dataType, "text");
         assert.notEqual(calls[0].headers.Accept, "application/json");
@@ -98,6 +98,7 @@ test("fixture serves relationship-filtered media", async t => {
         for (const [mode, term, expected] of [
             ["Artist", "Bowie", ["album-1", "track-1"]],
             ["Album", "Heroes", ["track-1"]],
+            ["Writer", "Dan", ["alien"]],
             ["Collection", "Collection", ["alien", "blade"]]
         ]) {
             const filters = await resolveFilters(request, mode, term);
@@ -107,6 +108,32 @@ test("fixture serves relationship-filtered media", async t => {
             while (search.hasMore) found.push(...await search.next());
             assert.deepEqual(found.map(item => item.Id).sort(), expected);
         }
+    });
+
+    await t.test("media type selection scopes grouped and ungrouped fixture searches", async () => {
+        const typeList = async (filters, category) => {
+            const search = new MovieSearch(request, filters, undefined, category);
+            const found = [];
+            while (search.hasMore) found.push(...await search.next());
+            return [...new Set(found.map(item => item.Type))].sort();
+        };
+        assert.deepEqual(await typeList([{ SearchTerm: "Mixed" }], "TV shows"),
+            ["Episode", "Season", "Series"]);
+        assert.deepEqual(await typeList([{ Genres: "Mixed" }], "Music"),
+            ["Audio", "MusicAlbum", "MusicArtist", "MusicVideo"]);
+        assert.deepEqual(await typeList([{ Tags: "Mixed" }], "Other"),
+            ["BoxSet", "LiveTvChannel", "Photo", "PhotoAlbum", "Playlist", "Video"]);
+        assert.deepEqual(await typeList([{ SearchTerm: "Mixed" }], "Books"), ["Book"]);
+        assert.deepEqual(await typeList([{ SearchTerm: "Mixed" }], "Audiobooks"), ["AudioBook"]);
+        assert.deepEqual(await typeList([{ SearchTerm: "Mixed" }], "Movies"), []);
+    });
+
+    await t.test("Writer combines with title in AND searches", async () => {
+        const writer = await resolveFilters(request, "Writer", "Dan");
+        const search = new AndMovieSearch(request, [[{ SearchTerm: "Alien" }], writer]);
+        const found = [];
+        while (search.hasMore) found.push(...await search.next());
+        assert.deepEqual(found.map(item => item.Id), ["alien"]);
     });
 
     await t.test("collection search intersects library scope with collection membership", async () => {

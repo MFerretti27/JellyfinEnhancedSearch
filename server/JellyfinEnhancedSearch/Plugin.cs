@@ -27,9 +27,10 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     {
         if (configuration is not PluginConfiguration settings || !PluginConfiguration.IsValid(settings.VisibleFilters)
             || settings.MatchMode is not ("OR" or "AND")
-            || !PluginConfiguration.IsSupportedFilter(settings.DefaultSelection))
+            || !PluginConfiguration.IsSupportedFilter(settings.DefaultSelection)
+            || !PluginConfiguration.IsSupportedMediaType(settings.DefaultMediaType))
         {
-            throw new ArgumentException("Filters must be unique supported names in display order.", nameof(configuration));
+            throw new ArgumentException("Invalid search configuration.", nameof(configuration));
         }
 
         base.UpdateConfiguration(configuration);

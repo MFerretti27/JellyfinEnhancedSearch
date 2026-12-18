@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const path = require("node:path");
+const vm = require("node:vm");
 const { resolveFilters, MovieSearch } = require("../web/jellyfinenhancedsearch.js");
 
 test("fixture serves relationship-filtered media", async t => {
@@ -36,6 +37,38 @@ test("fixture serves relationship-filtered media", async t => {
         return response.json();
     }
     const ids = result => result.Items.map(item => item.Id).sort();
+
+    await t.test("dashboard saves a 204 response through Jellyfin-style ajax and reloads settings", async () => {
+        const html = await (await fetch(`${base}/settings`)).text();
+        const start = html.indexOf("async function request(method, body, signal)");
+        const end = html.indexOf("function announceOrder(row)", start);
+        assert.ok(start >= 0 && end > start);
+        const calls = [];
+        const client = {
+            getCurrentUserId: () => "fixture-user",
+            accessToken: () => "fixture-token",
+            getUrl: pathname => `${base}/jellyfin/${pathname}`,
+            ajax: async options => {
+                calls.push(options);
+                const response = await fetch(options.url, {
+                    method: options.type, body: options.data, signal: options.signal,
+                    headers: { ...options.headers, "Content-Type": options.contentType, "X-Emby-Token": "fixture-token" }
+                });
+                if (!response.ok) throw response;
+                return options.dataType === "json" ? response.json() : response.text();
+            }
+        };
+        const requestSettings = vm.runInNewContext(`(${html.slice(start, end).trim()})`, { window: { ApiClient: client } });
+        const signal = new AbortController().signal;
+        const settings = { Enabled: true, VisibleFilters: ["Actor", "Title"], AllowMultipleSelection: false, MatchMode: "OR", DefaultSelection: "Actor" };
+        await requestSettings("PUT", settings, signal);
+        assert.equal(calls[0].dataType, "text");
+        assert.notEqual(calls[0].headers.Accept, "application/json");
+        assert.deepEqual(await requestSettings("GET", undefined, signal), settings);
+        assert.equal(calls[1].dataType, "json");
+        client.ajax = async () => { throw new Error("permission denied"); };
+        await assert.rejects(requestSettings("PUT", settings, signal), /permission denied/);
+    });
 
     await t.test("artist and album lists use OR within a filter and AND across filters", async () => {
         assert.deepEqual(ids(await request("Items", { ArtistIds: "artist-1" })), ["album-1", "track-1"]);

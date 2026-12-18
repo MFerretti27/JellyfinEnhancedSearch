@@ -8,13 +8,17 @@
         <div data-role="content">
             <div class="content-primary">
                 <h1>Jellyfin Enhanced Search</h1>
-                <p><label><input id="jellyfinEnhancedSearchEnabled" type="checkbox" checked disabled> Enable Jellyfin Enhanced Search</label></p>
-                <p>Save and refresh Jellyfin to apply this setting. When disabled, native search is used.</p>
-                <p id="jellyfinEnhancedSearchReorderHelp">Choose which buttons everyone sees. Drag a handle to reorder, or focus it and use the Up / Down arrow keys. Save to apply changes.</p>
-                <p>Hiding every filter restores native search.</p>
                 <form id="jellyfinEnhancedSearchSettingsForm">
+                    <fieldset id="jellyfinEnhancedSearchEnableSection" class="verticalSection verticalSection-extrabottompadding">
+                        <legend><h3 class="sectionTitle">General</h3></legend>
+                        <p><label><input id="jellyfinEnhancedSearchEnabled" type="checkbox" checked disabled> Enable Jellyfin Enhanced Search</label></p>
+                        <p>Save and refresh Jellyfin to apply this setting. When disabled, native search is used.</p>
+                    </fieldset>
                     <fieldset id="jellyfinEnhancedSearchSettingsFields" disabled class="verticalSection verticalSection-extrabottompadding">
                         <legend><h3 class="sectionTitle">Search buttons</h3></legend>
+                        <p id="jellyfinEnhancedSearchReorderHelp">Choose which buttons everyone sees. Drag a handle to reorder, or focus it and use the Up / Down arrow keys. Save to apply changes.</p>
+                        <p>Hiding every filter restores native search.</p>
+                        <p><strong>Warning:</strong> The more items in your media server, the longer searching may take. Searching by Language can take especially long.</p>
                         <div id="jellyfinEnhancedSearchFilterRows"></div>
                     </fieldset>
                     <fieldset id="jellyfinEnhancedSearchBehaviorFields" disabled class="verticalSection verticalSection-extrabottompadding">
@@ -176,10 +180,10 @@
                         response = await client.ajax({
                             type: method,
                             url,
-                            dataType: "json",
+                            dataType: method === "GET" ? "json" : "text",
                             data: body ? JSON.stringify(body) : undefined,
                             contentType: "application/json",
-                            headers: { "Accept": "application/json" },
+                            headers: { "Accept": method === "GET" ? "application/json" : "text/plain" },
                             signal
                         });
                     } else {

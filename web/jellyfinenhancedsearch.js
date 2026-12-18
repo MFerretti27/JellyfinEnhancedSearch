@@ -795,7 +795,10 @@
             playButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover play_arrow"));
 
             const userData = movie.UserData || {};
-            const playedButton = document.createElement("button", { is: "emby-playstatebutton" });
+            const buttonWrapper = element("div");
+            buttonWrapper.innerHTML = '<button is="emby-playstatebutton"></button><button is="emby-ratingbutton"></button>';
+            const playedButton = buttonWrapper.firstElementChild;
+            const favoriteButton = buttonWrapper.lastElementChild;
             playedButton.className = buttonClass;
             playedButton.type = "button";
             playedButton.setAttribute("is", "emby-playstatebutton");
@@ -808,7 +811,6 @@
             playedButton.setAttribute("aria-label", `${playedButton.title}: ${movie.Name}`);
             playedButton.append(element("span", "material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover check"));
 
-            const favoriteButton = document.createElement("button", { is: "emby-ratingbutton" });
             favoriteButton.className = buttonClass;
             favoriteButton.type = "button";
             favoriteButton.setAttribute("is", "emby-ratingbutton");

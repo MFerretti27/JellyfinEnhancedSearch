@@ -149,10 +149,11 @@ existing metadata; it does not fetch new metadata.
 
 ### Why is a search taking a while?
 
-Broad searches, especially **AND** searches, can require multiple requests and
-retrieve all matches before displaying them. Jellyfin's own search may also make
-background requests. The **Load more** buttons limit displayed items, not the
-number fetched.
+The more items in your media server, the longer searching may take. **Language**
+searches can take especially long. Broad searches, especially **AND** searches,
+can also require multiple requests and retrieve all matches before displaying
+results. Jellyfin's own search may also make background requests. The **Load
+more** buttons limit displayed items, not the number fetched.
 
 ### How do I return to normal search?
 

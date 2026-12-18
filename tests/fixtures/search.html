@@ -24,6 +24,11 @@
         <div class="searchResults">Native search results</div>
     </main>
     <script>
+        const createElement = document.createElement.bind(document);
+        document.createElement = (name, type) => {
+            if (type !== undefined) type.toLowerCase();
+            return createElement(name);
+        };
         window.ApiClient = {
             getCurrentUserId: () => "fixture-user",
             accessToken: () => "fixture-token",

@@ -55,10 +55,14 @@ const server = http.createServer((request, response) => {
                 getCurrentUserId: () => "fixture-user",
                 accessToken: () => "fixture-token",
                 getUrl: path => "/jellyfin/" + path,
-                ajax: options => fetch(options.url, {
+                ajax: async options => {
+                    const response = await fetch(options.url, {
                     method: options.type, body: options.data, signal: options.signal,
                     headers: { ...options.headers, "Content-Type": "application/json", "X-Emby-Token": "fixture-token" }
-                })
+                    });
+                    if (!response.ok) throw response;
+                    return options.dataType === "json" ? response.json() : response.text();
+                }
             };
             document.addEventListener("DOMContentLoaded", () =>
                 document.querySelector("#jellyfinEnhancedSearchConfigurationPage").dispatchEvent(new Event("viewshow")));
